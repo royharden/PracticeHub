@@ -1,6 +1,7 @@
 import { defineCommandHandler } from '@practicehub/platform-core';
 
 import { submitIntake, type SubmitIntakeInput } from '../intake.js';
+import { IntakeError } from '../intake-types.js';
 import type {
   IntakeAttemptPort,
   IntakeRecordPort,
@@ -19,6 +20,16 @@ export interface SubmitIntakeCommandInput {
 export const submitIntakeCommand = defineCommandHandler({
   capabilityId: 'portal.intake',
   minimumState: 'simulated',
-  handle: (_context, input: SubmitIntakeCommandInput) =>
-    submitIntake(input.workItems, input.uploads, input.attempts, input.records, input.intake),
+  handle: (context, input: SubmitIntakeCommandInput) => {
+    if (input.intake.tenantId !== context.tenantId) {
+      throw new IntakeError('intake tenant does not match authorized context');
+    }
+    return submitIntake(
+      input.workItems,
+      input.uploads,
+      input.attempts,
+      input.records,
+      input.intake,
+    );
+  },
 });
