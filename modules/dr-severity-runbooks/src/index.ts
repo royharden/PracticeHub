@@ -4,6 +4,7 @@ export { Wp120PagerDoubleV1 } from './testing/wp120-pager-double-v1.js';
 export { SeverityRouterError } from './types.js';
 export type {
   Channel,
+  DeliveryAttempt,
   Incident,
   OnCallRosterPort,
   PagerPort,

@@ -1,0 +1,12 @@
+{
+  "synthetic": true,
+  "capability": "simulated",
+  "virtualOutageHours": 72,
+  "cases": [
+    { "contract": "consent-ledger", "baselinePerHour": 1, "expectedEffects": 144 },
+    { "contract": "sla-engine", "baselinePerHour": 2, "expectedEffects": 288 },
+    { "contract": "entitlement-ledger", "baselinePerHour": 3, "expectedEffects": 432 },
+    { "contract": "mpi-merge-queues", "baselinePerHour": 4, "expectedEffects": 576 }
+  ],
+  "realBindings": "FWD: four scenario labels use a recording effect double, not live ledger/queue contracts"
+}
