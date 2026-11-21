@@ -22,4 +22,8 @@ data.port.on('message', (request: ObservationRequest) => {
   Atomics.notify(signal, 0);
 });
 if (!parentPort) throw new Error('Observation worker requires owner');
-parentPort.postMessage('ready');
+// The same owner port carries readiness and observation evidence. Publish the
+// message before signaling so synchronous owner readiness cannot outrun it.
+data.port.postMessage('ready');
+Atomics.store(signal, 1, 1);
+Atomics.notify(signal, 1);

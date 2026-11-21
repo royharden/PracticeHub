@@ -915,6 +915,8 @@ export function createDockerMigrationTransport(
         const observer = open(observerTag);
         let value: string | undefined;
         const errors: unknown[] = [];
+        let executionFailed = false;
+        let releaseFailed = false;
         try {
           observe('migration-observer-start', observerTag);
           observer.child.stdin?.end(
@@ -925,6 +927,7 @@ export function createDockerMigrationTransport(
             throw new Error(`Migration observation failed: ${result.stderr}`);
           value = result.stdout.trim();
         } catch (error) {
+          executionFailed = true;
           errors.push(error);
         }
         try {
@@ -935,10 +938,18 @@ export function createDockerMigrationTransport(
           );
           await observer.lifecycle.wait(options.cleanupMs);
         } catch (error) {
+          releaseFailed = true;
           errors.push(error);
         }
         if (errors.length)
-          throw new AggregateError(errors, 'Unresolved observer execution/release');
+          throw Object.assign(new AggregateError(errors, 'Unresolved observer execution/release'), {
+            observerDiagnostics: Object.freeze({
+              stage: 'observer-query' as const,
+              executionFailed,
+              releaseFailed,
+              errorCount: errors.length,
+            }),
+          });
         if (value === null || value === undefined)
           throw new Error('Missing migration observation output');
         return value;

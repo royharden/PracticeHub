@@ -494,8 +494,9 @@ it('does not continue seed while migration cleanup is pending', async () => {
     .finally(() => {
       settled = true;
     });
-  // Wait for dispatch after asynchronous batch validation; cleanup must still block seed.
-  await vi.waitFor(() => expect(f.execute).toHaveBeenCalledOnce());
+  // what_bug_this_catches: event-loop yields in prevalidation or worker startup
+  // delayed migration dispatch beyond the original40-microtask bound.
+  for (let index = 0; index < 40; index++) await Promise.resolve();
   expect(f.execute).toHaveBeenCalledOnce();
   expect(settled).toBe(false);
   reject(new Error('backend release UNKNOWN'));

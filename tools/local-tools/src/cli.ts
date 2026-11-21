@@ -3,7 +3,7 @@ import {
   laneObservationOwnerState,
 } from './lane-observation-context.js';
 import { spawnSync, type SpawnSyncOptions } from 'node:child_process';
-import { existsSync, readdirSync, lstatSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, lstatSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, isAbsolute, join, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +30,37 @@ import {
   type LaneConfiguration,
   type PinnedFile,
 } from './compose-config.js';
+
+/** Seed order for every local route. */
+export const localSeedPaths = [
+  'infra/postgres/init/002-seed.sql',
+  'infra/postgres/seed/003-tenancy-seed.sql',
+  'infra/postgres/seed/004-jurisdiction-seed.sql',
+  'infra/postgres/seed/005-capability-seed.sql',
+  'infra/postgres/seed/034-voice-seed.sql',
+  'infra/postgres/seed/006-identity-seed.sql',
+  'infra/postgres/seed/007-authn-seed.sql',
+  'infra/postgres/seed/008-merge-seed.sql',
+  'infra/postgres/seed/009-audit-seed.sql',
+  'infra/postgres/seed/010-pdp-seed.sql',
+  'infra/postgres/seed/011-consent-seed.sql',
+  'infra/postgres/seed/012-events-seed.sql',
+  'infra/postgres/seed/013-policy-clocks-seed.sql',
+  'infra/postgres/seed/014-workitems-seed.sql',
+  'infra/postgres/seed/015-elevation-seed.sql',
+  'infra/postgres/seed/016-oncall-seed.sql',
+  'infra/postgres/seed/017-documents-seed.sql',
+  'infra/postgres/seed/018-documents-records-seed.sql',
+  'infra/postgres/seed/019-vendor-registry-seed.sql',
+  'infra/postgres/seed/020-synthgen-corpus-seed.sql',
+  'infra/postgres/seed/021-threads-seed.sql',
+  'infra/postgres/seed/022-paid-service-loop-seed.sql',
+  'infra/postgres/seed/024-ai-gateway-seed.sql',
+  'infra/postgres/seed/025-portal-intake-seed.sql',
+  'infra/postgres/seed/027-analytics-seed.sql',
+  'infra/postgres/seed/028-migration-seed.sql',
+  'infra/postgres/seed/029-breach-case-seed.sql',
+];
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 export interface LocalMigrationOptions {
@@ -393,48 +424,50 @@ export function createLocalCli(
     }
   }
 
+  /** A bare loopback address is selection input, never execution authority. */
+  async function seedLoopback(spec: string | undefined, mode: 'seed' | 'teardown'): Promise<void> {
+    const match = /^127\.0\.0\.1:([0-9]+)$/.exec(spec ?? '');
+    if (!match) throw new Error('Seed target must be 127.0.0.1:<port>');
+    const port = Number(match[1]);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535)
+      throw new Error('Seed target port is out of range');
+    if (port === 20178 || port === 20179 || port === 55490)
+      throw new Error('Refusing retained database port');
+    const paths = localSeedPaths;
+    // Validate the complete batch before any process/SQL effect, including the
+    // bootstrap and migration prefix. A bad final seed must leave the target untouched.
+    const bootstrap =
+      mode === 'seed'
+        ? readFileSync(join(repoRoot, 'infra/postgres/init/001-bootstrap.sql'), 'utf8')
+        : '';
+    activePsqlSql(bootstrap);
+    const migrations = mode === 'seed' ? discoverMigrations(repoRoot) : [];
+    for (const migration of migrations) activePsqlSql(migration.bytes.toString('utf8'));
+    for (const path of mode === 'seed' ? paths : [])
+      activePsqlSql(readFileSync(join(repoRoot, path), 'utf8'));
+    // Keep complete-batch validation above, but never replay historical SQL via
+    // raw psql. The existing admitted seed/migrate route remains the only runner.
+    // A later change must reconcile a serialized final catalog gate and an authoritative
+    // complete command+cleanup horizon before this entry can delegate to it.
+    // A bare port, observed container, or a proposal cannot supply that proof.
+    throw new Error(
+      mode === 'teardown'
+        ? 'Loopback teardown refused: deletion effects require separate authority; no commands issued'
+        : 'Loopback seed refused: admitted target/source, supervised journal replay, serialized final catalog proof and authoritative command/cleanup horizon required; no commands issued',
+    );
+  }
+
   async function seed(): Promise<void> {
     const approved = await admitLane();
-    const paths = [
-      'infra/postgres/init/002-seed.sql',
-      'infra/postgres/seed/003-tenancy-seed.sql',
-      'infra/postgres/seed/004-jurisdiction-seed.sql',
-      'infra/postgres/seed/005-capability-seed.sql',
-      'infra/postgres/seed/034-voice-seed.sql',
-      'infra/postgres/seed/006-identity-seed.sql',
-      'infra/postgres/seed/007-authn-seed.sql',
-      'infra/postgres/seed/008-merge-seed.sql',
-      'infra/postgres/seed/009-audit-seed.sql',
-      'infra/postgres/seed/010-pdp-seed.sql',
-      'infra/postgres/seed/011-consent-seed.sql',
-      'infra/postgres/seed/012-events-seed.sql',
-      'infra/postgres/seed/013-policy-clocks-seed.sql',
-      'infra/postgres/seed/014-workitems-seed.sql',
-      'infra/postgres/seed/015-elevation-seed.sql',
-      'infra/postgres/seed/016-oncall-seed.sql',
-      'infra/postgres/seed/017-documents-seed.sql',
-      'infra/postgres/seed/018-documents-records-seed.sql',
-      'infra/postgres/seed/019-vendor-registry-seed.sql',
-      'infra/postgres/seed/020-synthgen-corpus-seed.sql',
-      'infra/postgres/seed/021-threads-seed.sql',
-      'infra/postgres/seed/022-paid-service-loop-seed.sql',
-      'infra/postgres/seed/024-ai-gateway-seed.sql',
-      'infra/postgres/seed/025-portal-intake-seed.sql',
-      'infra/postgres/seed/027-analytics-seed.sql',
-      'infra/postgres/seed/028-migration-seed.sql',
-      'infra/postgres/seed/029-breach-case-seed.sql',
-    ];
+    const paths = localSeedPaths;
     seedBatchActive = true;
     seedBatchTarget = undefined;
     try {
       // Refuse an invalid seed anywhere in the batch before starting migrations.
-      // Yield between reads so validation does not starve the source observer.
-      for (const path of paths) {
-        await new Promise<void>((resolve) => {
-          setImmediate(resolve);
-        });
-        activePsqlSql(readLaneSource(approved, path).toString('utf8'));
-      }
+      // Each read uses the already-ready synchronous observer. Do not introduce
+      // event-loop turns before dispatch: the original40-microtask control must
+      // reach the migration while complete-batch validation stays zero-effect.
+      for (const path of paths) activePsqlSql(readLaneSource(approved, path).toString('utf8'));
       await migrate();
       for (const path of paths) {
         await new Promise<void>((resolve) => {
@@ -2046,7 +2079,9 @@ export function createLocalCli(
         await migrate();
         break;
       case 'seed':
-        await seed();
+        if (argv[1] === 'teardown') await seedLoopback(argv[2], 'teardown');
+        else if (argv[1]?.startsWith('127.0.0.1:')) await seedLoopback(argv[1], 'seed');
+        else await seed();
         break;
       case 'test':
         await testLocal();
@@ -2071,7 +2106,7 @@ export function createLocalCli(
       return await withLaneObservationContext(
         {
           workers: 4,
-          readinessFailureMs: 1000,
+          readinessFailureMs: 10000,
           observationFailureMs: 1000,
           shutdownFailureMs: 1000,
           // No whole-command outer deadline exists at this API. Per-transport

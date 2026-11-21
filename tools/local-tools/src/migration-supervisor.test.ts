@@ -8,6 +8,7 @@ import {
   parseJobFrames,
   nativeEnvironment,
   closeOwnedJob,
+  annotateNativeReleaseFailure,
   type WindowsSupervisorBinding,
 } from './migration-supervisor.js';
 
@@ -80,6 +81,151 @@ describe('native job protocol negative controls', () => {
   it('cannot spawn before executable/platform admission', () => {
     expect(() => createWindowsMigrationSupervisor().spawn([])).toThrow(/not admitted/);
   });
+});
+
+describe('bounded native failure diagnostics', () => {
+  function failure(text: string) {
+    try {
+      parseJobFrames(text, nonce);
+    } catch (error) {
+      return error as Error & { nativeFrameDiagnostics: unknown };
+    }
+    throw new Error('Expected protocol refusal');
+  }
+  it.each([
+    ['missing', owned, 'cardinality', ['owned'], 1],
+    [
+      'extra',
+      `${owned}\n${released}\n${released}`,
+      'cardinality',
+      ['owned', 'released', 'released'],
+      3,
+    ],
+    ['malformed', `${owned}\nPHJOB:${nonce}:released`, 'shape', ['owned', 'released'], 2],
+    [
+      'refused',
+      `${owned}\n${released.replace(':0:0', ':1:0')}`,
+      'identity-release',
+      ['owned', 'released'],
+      2,
+    ],
+    [
+      'numeric',
+      `${owned}\n${released.replace(':0:0', ':0:4294967296')}`,
+      'numeric-identity',
+      ['owned', 'released'],
+      2,
+    ],
+  ])(
+    'distinguishes %s receipts without granting ownership',
+    (_name, text, category, phases, frameCount) => {
+      const error = failure(text as string);
+      expect(error).toBeInstanceOf(Error);
+      expect(error.nativeFrameDiagnostics).toMatchObject({
+        stage: 'job-frame-parse',
+        category,
+        phases,
+        frameCount,
+      });
+      expect(error).not.toHaveProperty('pid');
+      expect(error).not.toHaveProperty('exitCode');
+    },
+  );
+  it('bounds phase metadata and excludes arbitrary frame/stderr/identity text', () => {
+    const secret = 'SYNTHETIC_SECRET_DO_NOT_RECORD';
+    const text =
+      `${secret}\nPHJOB:launcher-failed\nPHJOB:${secret}:unknown:${secret}\n` +
+      Array.from({ length: 20 }, () => `PHJOB:${secret}:${secret}:${secret}`).join('\n');
+    const error = failure(text);
+    expect(error.nativeFrameDiagnostics).toMatchObject({
+      stage: 'job-frame-parse',
+      category: 'cardinality',
+      frameCount: 22,
+      phases: [
+        'launcher-failed',
+        'unknown',
+        'unrecognized',
+        'unrecognized',
+        'unrecognized',
+        'unrecognized',
+        'unrecognized',
+        'unrecognized',
+      ],
+      phasesTruncated: true,
+      nonceMatches: null,
+      processIdentityMatches: null,
+    });
+    const serialized = JSON.stringify(error.nativeFrameDiagnostics);
+    expect(serialized).not.toContain(secret);
+    expect(serialized).not.toContain(nonce);
+    expect(serialized).not.toContain('133000000000000001');
+    expect(Object.isFrozen(error.nativeFrameDiagnostics)).toBe(true);
+  });
+  it('distinguishes mismatching identities using booleans without echoing them', () => {
+    const error = failure(
+      `${owned}\n${released.replace(nonce, 'b'.repeat(64)).replace(':42:', ':43:')}`,
+    );
+    expect(error.nativeFrameDiagnostics).toMatchObject({
+      nonceMatches: false,
+      processIdentityMatches: false,
+    });
+    expect(JSON.stringify(error.nativeFrameDiagnostics)).not.toContain('b'.repeat(64));
+  });
+  it.each(['control-close', 'stream', 'frame-parse', 'exit-match', 'observation'] as const)(
+    'retains the exact original error at release stage %s with safe wrapper metadata',
+    (stage) => {
+      const secret = 'SYNTHETIC_RELEASE_SECRET_DO_NOT_RECORD';
+      const cause = new Error(secret);
+      const error = new AggregateError([cause], secret, { cause });
+      const result = annotateNativeReleaseFailure(error, {
+        stage,
+        exitCode: 125,
+        signalCode: 'SIGTERM',
+        applicationTag: 'ph_observe_' + secret,
+      }) as AggregateError & { nativeReleaseDiagnostics: unknown };
+      expect(result).toBe(error);
+      expect(result.errors[0]).toBe(cause);
+      expect(result.cause).toBe(cause);
+      expect(result.message).toBe(secret);
+      expect(result.nativeReleaseDiagnostics).toEqual({
+        stage,
+        wrapperExitCode: 125,
+        wrapperSignal: 'SIGTERM',
+        category: 'observer',
+      });
+      expect(JSON.stringify(result.nativeReleaseDiagnostics)).not.toContain(secret);
+      expect(Object.isFrozen(result.nativeReleaseDiagnostics)).toBe(true);
+      expect(result).not.toHaveProperty('active');
+    },
+  );
+  it('keeps absent/invalid wrapper details unknown and classifies without echoing them', () => {
+    const secret = 'SYNTHETIC_RELEASE_SECRET_DO_NOT_RECORD';
+    const result = annotateNativeReleaseFailure(new Error('refused'), {
+      stage: secret as never,
+      exitCode: NaN,
+      signalCode: secret as never,
+      applicationTag: secret,
+    }) as Error & { nativeReleaseDiagnostics: unknown };
+    expect(result.nativeReleaseDiagnostics).toEqual({
+      stage: 'unknown',
+      wrapperExitCode: null,
+      wrapperSignal: 'other',
+      category: 'unknown',
+    });
+    expect(JSON.stringify(result.nativeReleaseDiagnostics)).not.toContain(secret);
+  });
+  it.each([undefined, null, false, 0, Object.freeze(new Error('frozen'))])(
+    'never replaces an opaque or nonextensible original thrown value (%s)',
+    (error) => {
+      expect(
+        annotateNativeReleaseFailure(error, {
+          stage: 'control-close',
+          exitCode: null,
+          signalCode: null,
+        }),
+      ).toBe(error);
+    },
+  );
 });
 
 // UNEXECUTED draft native controls. A fresh external execution grant must supply

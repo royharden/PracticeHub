@@ -164,14 +164,44 @@ export interface JobReceipt {
 /** Strict protocol parser exported for negative controls; it conveys no ownership. */
 export function parseJobFrames(text: string, nonce: string): JobReceipt {
   const lines = text.split(/\r?\n/).filter((line) => line.startsWith('PHJOB:'));
-  if (lines.length !== 2) throw new Error('Missing/extra native job receipt');
+  function failure(
+    message: string,
+    category: 'cardinality' | 'shape' | 'identity-release' | 'numeric-identity',
+  ): Error {
+    const pair = lines.length === 2 ? lines.map((line) => line.split(':')) : [];
+    const first = pair[0];
+    const second = pair[1];
+    const comparable = first?.length === 7 && second?.length === 7;
+    return Object.assign(new Error(message), {
+      nativeFrameDiagnostics: Object.freeze({
+        stage: 'job-frame-parse' as const,
+        category,
+        frameCount: lines.length,
+        phases: Object.freeze(
+          lines.slice(0, 8).map((line) => {
+            if (line === 'PHJOB:launcher-failed') return 'launcher-failed';
+            const phase = line.split(':', 3)[2];
+            return phase === 'owned' || phase === 'released' || phase === 'unknown'
+              ? phase
+              : 'unrecognized';
+          }),
+        ),
+        phasesTruncated: lines.length > 8,
+        nonceMatches: comparable ? first[1] === nonce && second[1] === nonce : null,
+        processIdentityMatches: comparable
+          ? first[3] === second[3] && first[4] === second[4]
+          : null,
+      }),
+    });
+  }
+  if (lines.length !== 2) throw failure('Missing/extra native job receipt', 'cardinality');
   const parsed = lines.map((line) => line.split(':'));
   const owned = parsed[0];
   const released = parsed[1];
   if (owned === null || owned === undefined || released === null || released === undefined)
-    throw new Error('Missing/extra native job receipt');
+    throw failure('Missing/extra native job receipt', 'cardinality');
   if (owned.length !== 7 || released.length !== 7)
-    throw new Error('Native job identity/release mismatch');
+    throw failure('Native job identity/release mismatch', 'shape');
   const pidText = owned[3];
   const created = owned[4];
   const exitText = released[6];
@@ -195,12 +225,67 @@ export function parseJobFrames(text: string, nonce: string): JobReceipt {
     exitText === undefined ||
     !/^\d+$/.test(exitText)
   )
-    throw new Error('Native job identity/release mismatch');
+    throw failure('Native job identity/release mismatch', 'identity-release');
   const pid = Number(pidText);
   const exitCode = Number(exitText);
   if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(exitCode) || exitCode > 0xffffffff)
-    throw new Error('Invalid native job numeric identity');
+    throw failure('Invalid native job numeric identity', 'numeric-identity');
   return { pid, created, exitCode };
+}
+
+type NativeReleaseStage = 'control-close' | 'stream' | 'frame-parse' | 'exit-match' | 'observation';
+/** Adds only fixed-shape metadata, never replacing the original thrown value.
+ * A frozen/opaque error can lack diagnostics; it must still fail unchanged.
+ */
+export function annotateNativeReleaseFailure(
+  error: unknown,
+  context: {
+    stage: NativeReleaseStage;
+    exitCode: number | null;
+    signalCode: NodeJS.Signals | null;
+    applicationTag?: string;
+  },
+): unknown {
+  const stages: readonly string[] = [
+    'control-close',
+    'stream',
+    'frame-parse',
+    'exit-match',
+    'observation',
+  ];
+  const diagnostics = Object.freeze({
+    stage: stages.includes(context.stage) ? context.stage : 'unknown',
+    wrapperExitCode:
+      context.exitCode !== null &&
+      Number.isSafeInteger(context.exitCode) &&
+      context.exitCode >= -0x80000000 &&
+      context.exitCode <= 0xffffffff
+        ? context.exitCode
+        : null,
+    wrapperSignal:
+      context.signalCode === null
+        ? 'none'
+        : context.signalCode === 'SIGTERM' ||
+            context.signalCode === 'SIGKILL' ||
+            context.signalCode === 'SIGINT'
+          ? context.signalCode
+          : 'other',
+    category: context.applicationTag?.startsWith('ph_observe_')
+      ? 'observer'
+      : context.applicationTag?.startsWith('ph_migrate_')
+        ? 'migration'
+        : 'unknown',
+  });
+  try {
+    if (error !== null && typeof error === 'object' && Object.isExtensible(error))
+      Object.defineProperty(error, 'nativeReleaseDiagnostics', {
+        value: diagnostics,
+        enumerable: true,
+      });
+  } catch {
+    // Diagnostic attachment must never mask the original failure, including an opaque error.
+  }
+  return error;
 }
 
 async function within<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
@@ -380,50 +465,64 @@ export function createWindowsMigrationSupervisor(
       if (!record) throw new Error('Cannot release an unowned native process');
       if (!Number.isSafeInteger(milliseconds) || milliseconds <= 0)
         throw new Error('Bounded native release deadline required');
-      const code = await closeOwnedJob(
-        async () => {
-          if (child.exitCode !== null || child.signalCode !== null) return;
-          let control: ReturnType<typeof connect> | undefined;
-          try {
-            await within(
-              new Promise<void>((resolve, reject) => {
-                const socket = connect(`\\\\.\\pipe\\${record.pipe}`);
-                control = socket;
-                socket.once('error', reject);
-                socket.once('connect', () => socket.end(record.nonce + '\n', resolve));
-                socket.setTimeout(milliseconds, () => {
-                  socket.destroy();
-                  reject(new Error('Native control pipe timeout'));
-                });
-              }),
-              milliseconds,
-            );
-          } finally {
-            control?.destroy();
-          }
-        },
-        record.closed,
-        () => {
-          // This exact ChildProcess was looked up above; never reacquire by PID.
-          if (child.exitCode === null && child.signalCode === null && !child.kill())
-            throw new Error('Held wrapper termination refused');
-        },
-        milliseconds,
-      );
-      if (record.failure()) throw record.failure();
-      const receipt = parseJobFrames(record.frames(), record.nonce);
-      if (code !== receipt.exitCode || child.signalCode !== null)
-        throw new Error('Native wrapper/owned process exit mismatch');
-      options.onObservation?.(
-        Object.freeze({
-          kind: 'native-job-release',
-          wrapperPid: child.pid,
-          ...receipt,
-          active: 0,
-          job: record.nonce,
+      let stage: NativeReleaseStage = 'control-close';
+      try {
+        const code = await closeOwnedJob(
+          async () => {
+            if (child.exitCode !== null || child.signalCode !== null) return;
+            let control: ReturnType<typeof connect> | undefined;
+            try {
+              await within(
+                new Promise<void>((resolve, reject) => {
+                  const socket = connect(`\\\\.\\pipe\\${record.pipe}`);
+                  control = socket;
+                  socket.once('error', reject);
+                  socket.once('connect', () => socket.end(record.nonce + '\n', resolve));
+                  socket.setTimeout(milliseconds, () => {
+                    socket.destroy();
+                    reject(new Error('Native control pipe timeout'));
+                  });
+                }),
+                milliseconds,
+              );
+            } finally {
+              control?.destroy();
+            }
+          },
+          record.closed,
+          () => {
+            // This exact ChildProcess was looked up above; never reacquire by PID.
+            if (child.exitCode === null && child.signalCode === null && !child.kill())
+              throw new Error('Held wrapper termination refused');
+          },
+          milliseconds,
+        );
+        stage = 'stream';
+        if (record.failure()) throw record.failure();
+        stage = 'frame-parse';
+        const receipt = parseJobFrames(record.frames(), record.nonce);
+        stage = 'exit-match';
+        if (code !== receipt.exitCode || child.signalCode !== null)
+          throw new Error('Native wrapper/owned process exit mismatch');
+        stage = 'observation';
+        options.onObservation?.(
+          Object.freeze({
+            kind: 'native-job-release',
+            wrapperPid: child.pid,
+            ...receipt,
+            active: 0,
+            job: record.nonce,
+            ...(record.applicationTag ? { applicationTag: record.applicationTag } : {}),
+          }),
+        );
+      } catch (error) {
+        throw annotateNativeReleaseFailure(error, {
+          stage,
+          exitCode: child.exitCode,
+          signalCode: child.signalCode,
           ...(record.applicationTag ? { applicationTag: record.applicationTag } : {}),
-        }),
-      );
+        });
+      }
     },
   };
 }
