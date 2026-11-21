@@ -40,7 +40,9 @@
     "export:public": "node publication/export-public-mirror.mjs",
     "format": "prettier --write \"{apps,modules,packages,adapters,sims,tools}/**/*.{ts,json,mjs}\" \"*.{json,yaml,mjs}\" \".github/workflows/*.yml\"",
     "format:check": "prettier --check \"{apps,modules,packages,adapters,sims,tools}/**/*.{ts,json,mjs}\" \"*.{json,yaml,mjs}\" \".github/workflows/*.yml\"",
-    "prepare": "git config core.hooksPath .githooks"
+    "prepare": "git config core.hooksPath .githooks",
+    "local:staff:build": "pnpm --filter @practicehub/web run build && pnpm --filter @practicehub/web run build:server",
+    "local:staff": "node tools/scripts/local-staff.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -51,5 +53,8 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.64.0",
     "vitest": "4.1.10"
+  },
+  "dependencies": {
+    "minio": "8.0.7"
   }
 }
