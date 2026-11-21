@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@practicehub/documents": "workspace:*"
+    "@practicehub/documents": "workspace:*",
+    "@practicehub/platform-core": "workspace:*"
   }
 }

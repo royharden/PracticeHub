@@ -1,0 +1,44 @@
+# Used only after explicit ledger, source and resource validation by local-staff.mjs.
+# No defaults: Compose without the admitted target must refuse.
+services:
+  app-postgres:
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 128
+    container_name: ${PH_COMPOSE_PROJECT:?explicit target required}-db
+    labels:
+      - agentports.project=ph
+      - agentports.instance=${PH_INSTANCE:?explicit instance required}
+      - agentports.owner=${PH_OWNER:?explicit owner required}
+    ports: !override
+      - '127.0.0.1:${PH_DB_PORT:?explicit port required}:5432'
+    healthcheck:
+      test: !override ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U practicehub -d practicehub']
+  minio:
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    container_name: ${PH_COMPOSE_PROJECT:?explicit target required}-sim
+    labels:
+      - agentports.project=ph
+      - agentports.instance=${PH_INSTANCE:?explicit instance required}
+      - agentports.owner=${PH_OWNER:?explicit owner required}
+    ports: !override
+      - '127.0.0.1:${PH_MINIO_PORT:?explicit port required}:9000'
+      - '127.0.0.1:${PH_CONSOLE_PORT:?explicit port required}:9001'
+volumes:
+  app-postgres-data:
+    labels: &owner
+      agentports.project: ph
+      agentports.instance: ${PH_INSTANCE:?explicit instance required}
+      agentports.owner: ${PH_OWNER:?explicit owner required}
+  minio-data:
+    labels: *owner
+networks:
+  default:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${PH_SUBNET:?explicit subnet required}
+          gateway: ${PH_GATEWAY:?explicit gateway required}
+    labels: *owner

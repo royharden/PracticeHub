@@ -47,6 +47,14 @@ test('documentation alone requires no product suite while hook changes test the 
   assert.ok(planChecks(['.githooks/pre-commit'], () => null).some((x) => x.kind === 'hook-tests'));
 });
 
+test('a nameless module-scope manifest is not a package and falls to the full gate', () => {
+  const plan = planChecks(['adapters/minio/src/blob-store.ts'], () => ({ type: 'module' }));
+  assert.deepEqual(
+    plan.map((x) => x.kind),
+    ['combined'],
+  );
+});
+
 test('several packages stay distinct; duplicate paths do not duplicate package gates', () => {
   const plan = planChecks(['modules/a/a.ts', 'modules/a/a.ts', 'modules/b/b.ts'], (path) =>
     pkg(path.includes('/a/') ? 'a' : 'b'),

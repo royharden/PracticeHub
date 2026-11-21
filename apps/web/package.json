@@ -3,10 +3,8 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": "./dist/index.js",
-  "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "vite build --config vite.config.ts",
     "lint": "eslint src --max-warnings=0",
     "lint:e2e": "eslint playwright.config.ts e2e --max-warnings=0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -14,11 +12,19 @@
     "test": "vitest run --passWithNoTests --exclude \"e2e/**\"",
     "test:e2e": "playwright test",
     "test:e2e:coverage": "playwright test e2e/journey-coverage.test.ts",
-    "test:e2e:parity": "node e2e/provider-parity-acceptance.mjs"
+    "test:e2e:parity": "node e2e/provider-parity-acceptance.mjs",
+    "build:server": "vite build --config vite.config.ts --mode staff-server"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",
     "@playwright/test": "1.63.0",
-    "@practicehub/testkit": "workspace:*"
+    "@practicehub/testkit": "workspace:*",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "vite": "8.1.5"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

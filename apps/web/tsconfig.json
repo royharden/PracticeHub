@@ -2,7 +2,16 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "outDir": "dist",
-    "rootDir": "src"
+    "rootDir": "../..",
+    "noEmit": true,
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "paths": {
+      "@practicehub/contracts": ["../../packages/contracts/src/index.ts"],
+      "@practicehub/testkit": ["../../packages/testkit/src/index.ts"],
+      "@practicehub/*": ["../../modules/*/src/index.ts"],
+      "@practicehub/platform": ["../../packages/platform/src/index.ts"]
+    }
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

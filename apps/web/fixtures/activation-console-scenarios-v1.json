@@ -1,0 +1,517 @@
+{
+  "synthetic": true,
+  "schemaVersion": "activation-console-scenarios-v1",
+  "package": "PH7-INAP01-PKG-01",
+  "classification": "synthetic declarative acceptance inputs; behavior NOT_RUN",
+  "interface": "ActivationConsoleSnapshotV1 / requestTransition V1",
+  "tenantBinding": {
+    "boundTenantId": "synthetic-tenant-alpha",
+    "bindingSource": "trusted consumer context, never request input"
+  },
+  "policyBoundary": "Handcrafted preview booleans, requirement text and responses do not establish production eligibility, registry membership, proof validity or approval policy. Current draft floor remains distinct from FWD-GOV-011-MATRIX.",
+  "identityBoundary": "All identifiers synthetic; future harness explicitly seeds/maps them and never infers authority.",
+  "hostileInputBoundary": "Inert display data; do not execute payloads.",
+  "execution": {
+    "behavior": "NOT_RUN",
+    "productionImports": false
+  },
+  "scenarios": [
+    {
+      "id": "ACSC-001",
+      "title": "Permitted request awaiting response",
+      "initialSnapshot": {
+        "tenantId": "synthetic-tenant-alpha",
+        "modules": [
+          {
+            "moduleId": "synthetic.activation-console.demo",
+            "currentState": "scaffolded",
+            "allowedTransitions": [
+              {
+                "targetState": "simulated",
+                "permitted": true,
+                "reasons": [],
+                "requiredApprovals": [],
+                "requiredEvidence": []
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "kind": "requestTransition",
+        "request": {
+          "tenantId": "synthetic-tenant-alpha",
+          "moduleId": "synthetic.activation-console.demo",
+          "targetState": "simulated",
+          "evidenceIds": ["synthetic-evidence-001"],
+          "approvalIds": ["synthetic-approval-independent-001"]
+        }
+      },
+      "expected": {
+        "visibleState": "scaffolded",
+        "reasons": [],
+        "requestMayBeSubmitted": true,
+        "changedStateBeforeAuthoritativeRefresh": false
+      }
+    },
+    {
+      "id": "ACSC-002",
+      "title": "Accepted response requires authoritative refresh",
+      "initialSnapshot": {
+        "tenantId": "synthetic-tenant-alpha",
+        "modules": [
+          {
+            "moduleId": "synthetic.activation-console.demo",
+            "currentState": "scaffolded",
+            "allowedTransitions": [
+              {
+                "targetState": "simulated",
+                "permitted": true,
+                "reasons": [],
+                "requiredApprovals": [],
+                "requiredEvidence": []
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "kind": "requestTransition",
+        "request": {
+          "tenantId": "synthetic-tenant-alpha",
+          "moduleId": "synthetic.activation-console.demo",
+          "targetState": "simulated",
+          "evidenceIds": ["synthetic-evidence-001"],
+          "approvalIds": ["synthetic-approval-independent-001"]
+        }
+      },
+      "expected": {
+        "beforeRefreshState": "scaffolded",
+        "visibleState": "simulated",
+        "reasons": [],
+        "changedStateBeforeAuthoritativeRefresh": false
+      },
+      "response": {
+        "status": "accepted",
+        "reasons": []
+      },
+      "refresh": {
+        "outcome": "resolved",
+        "snapshot": {
+          "tenantId": "synthetic-tenant-alpha",
+          "modules": [
+            {
+              "moduleId": "synthetic.activation-console.demo",
+              "currentState": "simulated",
+              "allowedTransitions": [
+                {
+                  "targetState": "simulated",
+                  "permitted": false,
+                  "reasons": ["Synthetic fixture: target no longer available."],
+                  "requiredApprovals": [],
+                  "requiredEvidence": []
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ACSC-003",
+      "title": "Missing evidence",
+      "initialSnapshot": {
+        "tenantId": "synthetic-tenant-alpha",
+        "modules": [
+          {
+            "moduleId": "synthetic.activation-console.demo",
+            "currentState": "scaffolded",
+            "allowedTransitions": [
+              {
+                "targetState": "simulated",
+                "permitted": false,
+                "reasons": ["Synthetic fixture: evidence missing."],
+                "requiredApprovals": [],
+                "requiredEvidence": ["Synthetic requirement: evidence and rollback reference."]
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "kind": "display"
+      },
+      "expected": {
+        "visibleState": "scaffolded",
+        "reasons": ["Synthetic fixture: evidence missing."],
+        "requiredEvidence": ["Synthetic requirement: evidence and rollback reference."],
+        "requestMayBeSubmitted": false
+      }
+    },
+    {
+      "id": "ACSC-004",
+      "title": "Missing independent approval",
+      "initialSnapshot": {
+        "tenantId": "synthetic-tenant-alpha",
+        "modules": [
+          {
+            "moduleId": "synthetic.activation-console.demo",
+            "currentState": "shadow",
+            "allowedTransitions": [
+              {
+                "targetState": "pilot",
+                "permitted": false,
+                "reasons": ["Synthetic fixture: independent approval missing."],
+                "requiredApprovals": ["Synthetic requirement: independent approval."],
+                "requiredEvidence": []
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "kind": "display"
+      },
+      "expected": {
+        "visibleState": "shadow",
+        "reasons": ["Synthetic fixture: independent approval missing."],
+        "requiredApprovals": ["Synthetic requirement: independent approval."],
+        "requestMayBeSubmitted": false
+      }
+    },
+    {
+      "id": "ACSC-005",
+      "title": "Forbidden transition",
+      "initialSnapshot": {
+        "tenantId": "synthetic-tenant-alpha",
+        "modules": [
+          {
+            "moduleId": "synthetic.activation-console.demo",
+            "currentState": "disabled",
+            "allowedTransitions": [
+              {
+                "targetState": "active",
+                "permitted": false,
+                "reasons": ["Synthetic fixture: disabled to active forbidden."],
+                "requiredApprovals": [],
+                "requiredEvidence": []
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "kind": "display"
+      },
+      "expected": {
+        "visibleState": "disabled",
+        "reasons": ["Synthetic fixture: disabled to active forbidden."],
+        "requestMayBeSubmitted": false
+      }
+    },
+    {
+      "id": "ACSC-006",
+      "title": "Cross-tenant request rejected before dispatch",
+      "initialSnapshot": {
+        "tenantId": "synthetic-tenant-alpha",
+        "modules": [
+          {
+            "moduleId": "synthetic.activation-console.demo",
+            "currentState": "scaffolded",
+            "allowedTransitions": [
+              {
+                "targetState": "simulated",
+                "permitted": true,
+                "reasons": [],
+                "requiredApprovals": [],
+                "requiredEvidence": []
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "kind": "requestTransition",
+        "request": {
+          "tenantId": "synthetic-tenant-beta",
+          "moduleId": "synthetic.activation-console.demo",
+          "targetState": "simulated",
+          "evidenceIds": ["synthetic-evidence-001"],
+          "approvalIds": ["synthetic-approval-independent-001"]
+        }
+      },
+      "expected": {
+        "visibleState": "scaffolded",
+        "reasons": ["Tenant mismatch must be visible."],
+        "reasonMatch": "semantic expectation, not a prescribed production message",
+        "requestMayBeSubmitted": false,
+        "portCalls": 0,
+        "displayedTenantIds": ["synthetic-tenant-alpha"],
+        "otherTenantModulesVisible": false
+      }
+    },
+    {
+      "id": "ACSC-007",
+      "title": "Pending response",
+      "initialSnapshot": {
+        "tenantId": "synthetic-tenant-alpha",
+        "modules": [
+          {
+            "moduleId": "synthetic.activation-console.demo",
+            "currentState": "scaffolded",
+            "allowedTransitions": [
+              {
+                "targetState": "simulated",
+                "permitted": true,
+                "reasons": [],
+                "requiredApprovals": [],
+                "requiredEvidence": []
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "kind": "requestTransition",
+        "request": {
+          "tenantId": "synthetic-tenant-alpha",
+          "moduleId": "synthetic.activation-console.demo",
+          "targetState": "simulated",
+          "evidenceIds": ["synthetic-evidence-001"],
+          "approvalIds": ["synthetic-approval-independent-001"]
+        }
+      },
+      "expected": {
+        "visibleState": "scaffolded",
+        "reasons": ["Synthetic fixture: queued for adjudication."],
+        "changedStateBeforeAuthoritativeRefresh": false
+      },
+      "response": {
+        "status": "pending",
+        "reasons": ["Synthetic fixture: queued for adjudication."]
+      }
+    },
+    {
+      "id": "ACSC-008",
+      "title": "Fresh command refusal despite permitted preview",
+      "initialSnapshot": {
+        "tenantId": "synthetic-tenant-alpha",
+        "modules": [
+          {
+            "moduleId": "synthetic.activation-console.demo",
+            "currentState": "scaffolded",
+            "allowedTransitions": [
+              {
+                "targetState": "simulated",
+                "permitted": true,
+                "reasons": [],
+                "requiredApprovals": [],
+                "requiredEvidence": []
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "kind": "requestTransition",
+        "request": {
+          "tenantId": "synthetic-tenant-alpha",
+          "moduleId": "synthetic.activation-console.demo",
+          "targetState": "simulated",
+          "evidenceIds": ["synthetic-evidence-001"],
+          "approvalIds": ["synthetic-approval-independent-001"]
+        }
+      },
+      "expected": {
+        "visibleState": "scaffolded",
+        "reasons": ["Synthetic fixture: authoritative state changed."],
+        "changedStateBeforeAuthoritativeRefresh": false
+      },
+      "response": {
+        "status": "refused",
+        "reasons": ["Synthetic fixture: authoritative state changed."]
+      }
+    },
+    {
+      "id": "ACSC-009",
+      "title": "Accepted response with failed refresh",
+      "initialSnapshot": {
+        "tenantId": "synthetic-tenant-alpha",
+        "modules": [
+          {
+            "moduleId": "synthetic.activation-console.demo",
+            "currentState": "scaffolded",
+            "allowedTransitions": [
+              {
+                "targetState": "simulated",
+                "permitted": true,
+                "reasons": [],
+                "requiredApprovals": [],
+                "requiredEvidence": []
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "kind": "requestTransition",
+        "request": {
+          "tenantId": "synthetic-tenant-alpha",
+          "moduleId": "synthetic.activation-console.demo",
+          "targetState": "simulated",
+          "evidenceIds": ["synthetic-evidence-001"],
+          "approvalIds": ["synthetic-approval-independent-001"]
+        }
+      },
+      "expected": {
+        "visibleState": "scaffolded",
+        "reasons": ["Synthetic fixture: refresh unavailable."],
+        "refreshErrorVisible": true,
+        "changedStateBeforeAuthoritativeRefresh": false
+      },
+      "response": {
+        "status": "accepted",
+        "reasons": []
+      },
+      "refresh": {
+        "outcome": "rejected",
+        "error": "Synthetic fixture: refresh unavailable."
+      }
+    },
+    {
+      "id": "ACSC-010",
+      "title": "Foreign-tenant refresh rejected",
+      "initialSnapshot": {
+        "tenantId": "synthetic-tenant-alpha",
+        "modules": [
+          {
+            "moduleId": "synthetic.activation-console.demo",
+            "currentState": "scaffolded",
+            "allowedTransitions": [
+              {
+                "targetState": "simulated",
+                "permitted": true,
+                "reasons": [],
+                "requiredApprovals": [],
+                "requiredEvidence": []
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "kind": "requestTransition",
+        "request": {
+          "tenantId": "synthetic-tenant-alpha",
+          "moduleId": "synthetic.activation-console.demo",
+          "targetState": "simulated",
+          "evidenceIds": ["synthetic-evidence-001"],
+          "approvalIds": ["synthetic-approval-independent-001"]
+        }
+      },
+      "expected": {
+        "visibleState": "scaffolded",
+        "reasons": ["Tenant mismatch must be visible."],
+        "reasonMatch": "semantic expectation, not a prescribed production message",
+        "displayedTenantIds": ["synthetic-tenant-alpha"],
+        "otherTenantModulesVisible": false,
+        "changedStateBeforeAuthoritativeRefresh": false
+      },
+      "response": {
+        "status": "accepted",
+        "reasons": []
+      },
+      "refresh": {
+        "outcome": "resolved",
+        "snapshot": {
+          "tenantId": "synthetic-tenant-beta",
+          "modules": [
+            {
+              "moduleId": "synthetic.foreign-module-do-not-display",
+              "currentState": "active",
+              "allowedTransitions": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ACSC-011",
+      "title": "Hostile display text stays inert",
+      "initialSnapshot": {
+        "tenantId": "synthetic-tenant-alpha",
+        "modules": [
+          {
+            "moduleId": "synthetic.activation-console.demo",
+            "currentState": "scaffolded",
+            "allowedTransitions": [
+              {
+                "targetState": "simulated",
+                "permitted": false,
+                "reasons": [
+                  "<img src=x onerror=alert(1)> & \"synthetic\" <script>throw 1</script>"
+                ],
+                "requiredApprovals": [],
+                "requiredEvidence": []
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "kind": "display"
+      },
+      "expected": {
+        "visibleState": "scaffolded",
+        "reasons": ["<img src=x onerror=alert(1)> & \"synthetic\" <script>throw 1</script>"],
+        "textContentIncludes": [
+          "<img src=x onerror=alert(1)> & \"synthetic\" <script>throw 1</script>"
+        ],
+        "executableNodesCreated": 0,
+        "eventHandlersInstalled": 0,
+        "markupInterpreted": false
+      },
+      "displayInputs": {
+        "moduleLabels": {
+          "synthetic.activation-console.demo": "<img src=x onerror=alert(1)> & \"synthetic\" <script>throw 1</script>"
+        },
+        "targetStateLabels": {
+          "simulated": "<img src=x onerror=alert(1)> & \"synthetic\" <script>throw 1</script>"
+        }
+      }
+    },
+    {
+      "id": "ACSC-012",
+      "title": "Satisfied requirements remain visible",
+      "initialSnapshot": {
+        "tenantId": "synthetic-tenant-alpha",
+        "modules": [
+          {
+            "moduleId": "synthetic.activation-console.demo",
+            "currentState": "scaffolded",
+            "allowedTransitions": [
+              {
+                "targetState": "simulated",
+                "permitted": true,
+                "reasons": [],
+                "requiredApprovals": ["Synthetic requirement: independent approval."],
+                "requiredEvidence": ["Synthetic requirement: evidence and rollback reference."]
+              }
+            ]
+          }
+        ]
+      },
+      "action": {
+        "kind": "display"
+      },
+      "expected": {
+        "visibleState": "scaffolded",
+        "reasons": [],
+        "requestMayBeSubmitted": true,
+        "requiredApprovals": ["Synthetic requirement: independent approval."],
+        "requiredEvidence": ["Synthetic requirement: evidence and rollback reference."],
+        "requirementsAloneDoNotImplyRefusal": true
+      }
+    }
+  ]
+}

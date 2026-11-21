@@ -4,5 +4,10 @@
     "outDir": "dist",
     "rootDir": "src"
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  "exclude": [
+    "src/evidence-version-binding.test.ts",
+    "src/gated-esign-closure-journey.test.ts",
+    "src/successor-version-binding.test.ts"
+  ]
 }

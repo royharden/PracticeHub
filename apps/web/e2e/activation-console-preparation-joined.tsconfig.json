@@ -1,0 +1,13 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "../../..",
+    "lib": ["ES2024", "DOM"],
+    "noEmit": true,
+    "incremental": false
+  },
+  "include": [
+    "activation-console-preparation-joined.test.ts",
+    "activation-console-preparation-joined.playwright.config.ts"
+  ]
+}

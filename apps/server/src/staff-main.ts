@@ -1,0 +1,199 @@
+import type { AuthSession } from '../../../modules/identity/src/authn.js';
+import type { ElevationBasis } from '../../../modules/identity/src/elevation.js';
+import type { CapabilityGrant } from '../../../modules/platform-core/src/capability.js';
+import type { SyntheticMinioOptions } from '../../../adapters/minio/src/blob-store.js';
+import {
+  createTenantTransactionRunner,
+  type TenantPool,
+} from '../../../packages/platform/src/tenant-transaction.js';
+import { startBoundLocalStaffApplication } from './local.js';
+import type { NativeStaffJourneyOptions } from './staff-journey.js';
+
+/** Supplied by tools/scripts/local-staff.mjs over stdin; never read from the browser or a file. */
+export interface StaffMainConfig {
+  readonly port: number;
+  readonly sessionId: string;
+  readonly tenantId: string;
+  readonly subjectPersonId: string;
+  readonly subjectEndpointId: string;
+  readonly webRoot: string;
+  readonly database: {
+    readonly host: '127.0.0.1';
+    readonly port: number;
+    readonly database: string;
+    readonly user: 'practicehub_app';
+    readonly password: string;
+  };
+  readonly objectStore: SyntheticMinioOptions;
+}
+
+const journeyCapabilities = ['portal.intake', 'documents.intake', 'documents.records'];
+const challengeLifetimeSeconds = 300;
+
+type Challenge = NonNullable<ElevationBasis['consumedChallenge']>;
+
+function nonEmpty(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function parseStaffMainConfig(raw: string): StaffMainConfig {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    // The parser's own message can quote its input, and this input holds the synthetic secrets.
+    throw new Error('Invalid staff journey configuration.');
+  }
+  if (
+    !record(value) ||
+    !Number.isInteger(value['port']) ||
+    !nonEmpty(value['sessionId']) ||
+    !nonEmpty(value['tenantId']) ||
+    !nonEmpty(value['subjectPersonId']) ||
+    !nonEmpty(value['subjectEndpointId']) ||
+    !nonEmpty(value['webRoot']) ||
+    !record(value['database']) ||
+    !record(value['objectStore'])
+  ) {
+    throw new Error('Invalid staff journey configuration.');
+  }
+  const database = value['database'];
+  if (
+    database['host'] !== '127.0.0.1' ||
+    !Number.isInteger(database['port']) ||
+    !nonEmpty(database['database']) ||
+    database['user'] !== 'practicehub_app' ||
+    !nonEmpty(database['password'])
+  ) {
+    throw new Error('The staff journey requires the restricted loopback database role.');
+  }
+  if (value['objectStore']['synthetic'] !== true) {
+    throw new Error('The staff journey requires synthetic object-store configuration.');
+  }
+  return value as unknown as StaffMainConfig;
+}
+
+/** Whole-second UTC, the format the service compares session and challenge times in. */
+export function wholeSecondNow(): string {
+  return new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace('.000Z', 'Z');
+}
+
+function grantFromRow(row: Record<string, unknown>): CapabilityGrant {
+  return {
+    capabilityId: row['capability_id'] as CapabilityGrant['capabilityId'],
+    tenantId: row['tenant_id'] as string,
+    scope: row['scope'] as CapabilityGrant['scope'],
+    state: row['state'] as CapabilityGrant['state'],
+    sinceEventId: row['since_event_id'] as string | null,
+    evidenceRefs: row['evidence_refs'] as readonly string[],
+    rollbackRef: row['rollback_ref'] as string,
+    synthetic: row['synthetic'] as true,
+  };
+}
+
+/**
+ * Grants come from platform_core under the tenant transaction, so the database decides what is
+ * allowed. The simulated verification is rebuilt on each call but always names the same person:
+ * the service refuses signing when the verified person differs from the filed subject.
+ */
+export function createStaffScenario(
+  config: Pick<StaffMainConfig, 'subjectPersonId' | 'subjectEndpointId'>,
+  pool: TenantPool,
+  now: () => string,
+): NativeStaffJourneyOptions['scenarioForSession'] {
+  const runner = createTenantTransactionRunner(pool);
+  return async (session: AuthSession) => {
+    const grants = await runner.transaction(session.tenantId, (exec) =>
+      exec.query(
+        `SELECT tenant_id, capability_id, scope, state, since_event_id, evidence_refs,
+                rollback_ref, synthetic
+           FROM platform_core.capability_grant
+          WHERE tenant_id = $1 AND scope_key = '(root)' AND capability_id = ANY($2::text[])`,
+        [session.tenantId, journeyCapabilities],
+      ),
+    );
+    const at = now();
+    const expiresAt = new Date(Date.parse(at) + challengeLifetimeSeconds * 1000)
+      .toISOString()
+      .replace('.000Z', 'Z');
+    return {
+      grants: grants.rows.map(grantFromRow),
+      preAuth: {
+        preAuthRef: 'preauth-staff-journey',
+        tenantId: session.tenantId,
+        caseRef: 'case-staff-journey',
+        approvedPublicTopics: [],
+        consentedLeadFields: {},
+        synthetic: true,
+      },
+      elevation: {
+        presentedSignals: [],
+        consumedChallenge: {
+          challengeId: 'challenge-staff-journey',
+          tenantId: session.tenantId,
+          personId: config.subjectPersonId as Challenge['personId'],
+          endpointId: config.subjectEndpointId as Challenge['endpointId'],
+          purpose: 'elevation',
+          method: 'otp',
+          issuedAt: at,
+          consumedAt: at,
+          expiresAt,
+          attemptCount: 1,
+          maxAttempts: 3,
+          synthetic: true,
+        },
+      },
+    };
+  };
+}
+
+/** Builds the real bindings and opens the listener. The pool factory carries the driver. */
+export async function startStaffJourney(
+  config: StaffMainConfig,
+  createPool: (database: StaffMainConfig['database']) => TenantPool,
+) {
+  // Storage is otherwise built per request, so a bad setting would surface only at the first
+  // document. This applies the adapter's own rule and does no object I/O.
+  const { createMinioBlobStorage } = await import('../../../adapters/minio/src/blob-store.js');
+  createMinioBlobStorage(config.objectStore, config.tenantId);
+  const pool = createPool(config.database);
+  return startBoundLocalStaffApplication(
+    {
+      pool,
+      tenantForSession: (sessionId) => (sessionId === config.sessionId ? config.tenantId : null),
+      scenarioForSession: createStaffScenario(config, pool, wholeSecondNow),
+      now: wholeSecondNow,
+      objectStore: config.objectStore,
+    },
+    { port: config.port, sessionId: config.sessionId, webRoot: config.webRoot },
+  );
+}
+
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  let config: StaffMainConfig;
+  try {
+    config = parseStaffMainConfig(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    console.error('Invalid staff journey configuration.');
+    process.exit(1);
+  }
+  const pool = (database: StaffMainConfig['database']) => {
+    const created = new pg.Pool(database);
+    created.on('error', (error) => console.error('Database connection lost:', error.message));
+    return created;
+  };
+  await startStaffJourney(config, pool);
+  console.log(
+    `Staff workspace: http://127.0.0.1:${config.port}/  (synthetic data, Ctrl+C to stop)`,
+  );
+}
