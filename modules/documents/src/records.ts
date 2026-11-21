@@ -271,6 +271,9 @@ export function appendDocumentVersion(
     if (signature.tenantId !== input.tenantId || signature.documentId !== input.documentId) {
       throw new DocumentError('signature evidence must be for this tenant and document');
     }
+    if (signature.versionNo !== input.versionNo) {
+      throw new DocumentError('signature evidence must be for this execution version');
+    }
   } else if (input.signature !== undefined) {
     throw new DocumentError('only an esign-execution version carries signature evidence');
   }

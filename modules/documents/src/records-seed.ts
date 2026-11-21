@@ -359,6 +359,7 @@ export function renderDocumentsRecordsSeedSection(seed: DocumentsRecordsSeed): s
       `${sqlOptional(v.reasonRef)}, ${sqlOptionalTextArray(v.signature?.signerRefs)}, ` +
       `${sqlOptional(v.signature?.method)}, ${sqlOptional(v.signature?.certificateHash)}, ` +
       `${sqlOptional(v.signature?.signedAt)}, ${sqlOptional(v.signature?.evidenceRef)}, ` +
+      `${sqlOptional(v.signature?.requestId)}, ` +
       `${sqlLiteral(v.actorRef)}, ${sqlLiteral(v.occurredAt)}, true)`,
   );
   const indexRows = seed.searchEntries.map(
@@ -385,7 +386,7 @@ export function renderDocumentsRecordsSeedSection(seed: DocumentsRecordsSeed): s
     '  (tenant_id, version_event_id, document_id, version_no, kind, blob_ref, content_hash,',
     '   content_bytes, media_type, supersedes_version_no, concerns_version_no, reason_ref,',
     '   esign_signer_refs, esign_method, esign_certificate_hash, esign_signed_at,',
-    '   esign_evidence_ref, actor_ref, occurred_at, synthetic)',
+    '   esign_evidence_ref, esign_request_id, actor_ref, occurred_at, synthetic)',
     'VALUES',
     versionRows.join(',\n'),
     'ON CONFLICT (tenant_id, version_event_id) DO NOTHING;',

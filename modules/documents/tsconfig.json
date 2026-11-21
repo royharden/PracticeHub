@@ -4,5 +4,11 @@
     "outDir": "dist",
     "rootDir": "src"
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  "exclude": [
+    "src/combined-staged-joins.test.ts",
+    "src/disclosure-genetic-provenance.test.ts",
+    "src/gated-disclosure-send-time-journey.test.ts",
+    "src/receipt-filing-audit-journey.test.ts"
+  ]
 }

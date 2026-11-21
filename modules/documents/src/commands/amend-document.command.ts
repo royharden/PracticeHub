@@ -39,12 +39,18 @@ export const amendDocumentCommand = defineCommandHandler<
 >({
   capabilityId: 'documents.records',
   minimumState: 'simulated',
-  handle: (_context, input) => {
+  handle: (context, input) => {
     if (!gatedKinds.includes(input.version.kind)) {
       throw new DocumentError(
         `amendDocument handles record-altering versions only; ${JSON.stringify(input.version.kind)} ` +
           'is a protective/patient-right write — append it ungated',
       );
+    }
+    if (input.version.tenantId !== context.tenantId) {
+      throw new DocumentError('amendDocument version must belong to the authorized tenant');
+    }
+    if (input.versions.some((version) => version.tenantId !== context.tenantId)) {
+      throw new DocumentError('amendDocument history must belong to the authorized tenant');
     }
     return appendDocumentVersion(input.versions, input.version);
   },

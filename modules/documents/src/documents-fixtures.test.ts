@@ -213,7 +213,7 @@ function runCase(fixtureCase: FixtureCase): void {
       }
       const decision = fixtureCase.expectDecision ?? 'allow';
       const emitted = emitAuditEvent(emptyChainState, {
-        ...documentFiledAuditInput(event, decision),
+        ...documentFiledAuditInput(event, decision, prefix.log),
         auditId: 'fx-documents-audit-0001',
       });
       expect(emitted.record.entryHash).toMatch(/^[0-9a-f]{64}$/);
