@@ -3,7 +3,13 @@
   "compilerOptions": {
     "lib": ["ES2024", "DOM"],
     "noEmit": true,
-    "rootDir": ".."
+    "rootDir": "../../..",
+    "paths": {
+      "@practicehub/contracts": ["../../../packages/contracts/src/index.ts"],
+      "@practicehub/testkit": ["../../../packages/testkit/src/index.ts"],
+      "@practicehub/*": ["../../../modules/*/src/index.ts"],
+      "@practicehub/platform": ["../../../packages/platform/src/index.ts"]
+    }
   },
   "include": ["../playwright.config.ts", "**/*.ts"]
 }
