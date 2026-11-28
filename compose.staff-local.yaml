@@ -1,0 +1,52 @@
+# Override for the synthetic staff journey, used only by tools/scripts/local-staff.mjs.
+# Fixed loopback ports and names from the agent-ports ledger (instance ph8-journey, compose
+# project ph-sf2-d20-j005). It starts app-postgres and minio only and never touches practicehub-*.
+services:
+  app-postgres:
+    mem_limit: 768m
+    cpus: 2.0
+    container_name: ph-sf2-d20-j005-app-postgres
+    labels:
+      - agentports.project=ph
+      - agentports.instance=sf2-d20-j005
+      - agentports.owner=0140_Codex_gpt-61-sol_SF2_DL_SOL-PRACTICEHUB
+    ports: !override
+      - '127.0.0.1:20130:5432'
+    # Over TCP, because the temporary server that runs during first init answers only the socket.
+    healthcheck:
+      test: !override ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U practicehub -d practicehub']
+
+  minio:
+    mem_limit: 512m
+    cpus: 1.0
+    container_name: ph-sf2-d20-j005-minio-9000
+    labels:
+      - agentports.project=ph
+      - agentports.instance=sf2-d20-j005
+      - agentports.owner=0140_Codex_gpt-61-sol_SF2_DL_SOL-PRACTICEHUB
+    ports: !override
+      - '127.0.0.1:20131:9000'
+      - '127.0.0.1:20146:9001'
+
+volumes:
+  app-postgres-data:
+    labels:
+      agentports.project: ph
+      agentports.instance: sf2-d20-j005
+      agentports.owner: 0140_Codex_gpt-61-sol_SF2_DL_SOL-PRACTICEHUB
+  minio-data:
+    labels:
+      agentports.project: ph
+      agentports.instance: sf2-d20-j005
+      agentports.owner: 0140_Codex_gpt-61-sol_SF2_DL_SOL-PRACTICEHUB
+networks:
+  default:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.0.0.0/28
+          gateway: 10.0.0.1
+    labels:
+      agentports.project: ph
+      agentports.instance: sf2-d20-j005
+      agentports.owner: 0140_Codex_gpt-61-sol_SF2_DL_SOL-PRACTICEHUB
