@@ -134,10 +134,29 @@ export function createSyntheticPortalIntakeHttp(options: MemberHttpOptions) {
           transaction: (_tenant, operation) => operation(exec),
         })(member.sessionId);
         if (!session || session.principal !== 'portal' || !session.synthetic) return response(401);
+        // An authenticated member refused before any policy decision still leaves one access row,
+        // so a session walking other patients' ids is visible. The row names the session's own
+        // person and the requested intake reference, never the requested patient.
+        const refuse = async (denialCode: string) => {
+          await appendAuditRecord(exec, {
+            auditId: 'portal-' + randomUUID() + '-refused',
+            tenantId: member.tenantId,
+            stream: 'access',
+            action: 'portal-intake-view',
+            actorRef: 'synthetic-portal:' + session.personId,
+            subjectRef: intakeRef,
+            decision: 'deny',
+            reason: 'patient-request',
+            detail: { denial_code: denialCode },
+            occurredAt: at,
+            synthetic: true,
+          });
+          return response(403);
+        };
         const store = new PracticeHubIntakeReadStore(exec, member.tenantId);
         const submission = await store.loadSubmission(intakeRef);
         if (!submission?.synthetic || submission.governedPersonRef !== patientRef)
-          return response(403);
+          return refuse('intake-not-governed-by-requested-patient');
         const consent = (await store.loadCollectionConsentLog(intakeRef))
           .filter((e) => e.sourceEventId === undefined)
           .at(-1);
@@ -146,7 +165,7 @@ export function createSyntheticPortalIntakeHttp(options: MemberHttpOptions) {
           consent.decision !== 'granted' ||
           consent.prospectRef !== submission.prospectRef
         )
-          return response(403);
+          return refuse('collection-consent-not-granted');
         const resources = await options.loadPresentation(exec, submission, session);
         if (
           !resources ||

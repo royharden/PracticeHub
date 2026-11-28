@@ -8,11 +8,10 @@ async function status(response: Response, code: number) {
   expect(response.headers.get('vary')).toBe('Cookie');
   if (code !== 200) expect(await response.text()).toBe('');
 }
-it('rechecks the member cookie, principal, device and idle state, and denies a different patient', async () => {
+it('rechecks the member cookie, principal, device and idle state without an audit row', async () => {
   const { get, row, audits } = harness();
   await status(await get('ph_staff=synthetic-member-binding'), 401);
   await status(await get('ph_member=unknown'), 401);
-  await status(await get(undefined, 'another-patient'), 403);
   row.device_status = 'revoked';
   await status(await get(), 401);
   row.device_status = 'active';
@@ -78,3 +77,40 @@ it.each(['staff', 'non-synthetic portal'])(
     expect(audits).toHaveLength(0);
   },
 );
+
+// what_bug_this_catches: a signed-in member walking other patients' ids left no trace.
+it('writes exactly one deny row when a signed-in member is refused at the lookup or consent step', async () => {
+  const { get, handle, origin, current, audits } = harness();
+  await status(await get(undefined, 'another-patient'), 403);
+  expect(audits).toHaveLength(1);
+  current.consent = 'collection-consent-declined';
+  await status(await get(), 403);
+  expect(audits).toHaveLength(2);
+  for (const [index, code] of [
+    'intake-not-governed-by-requested-patient',
+    'collection-consent-not-granted',
+  ].entries()) {
+    const row = JSON.stringify(audits[index]);
+    expect(row).toContain('"access"');
+    expect(row).toContain('"portal-intake-view"');
+    expect(row).toContain('"deny"');
+    // The actor is the signed-in session's own person.
+    expect(audits[index]).toContain('synthetic-portal:np-guardian');
+    expect(row).toContain(code);
+    // The requested patient id is not recorded.
+    expect(row).not.toContain('another-patient');
+  }
+  // An unauthenticated request for the same thing still writes nothing.
+  await status(await get('ph_member=unknown', 'another-patient'), 401);
+  expect(audits).toHaveLength(2);
+  // A malformed request from the signed-in member (an extra parameter) is a 400 with no row.
+  await status(
+    await handle(
+      new Request(origin + '/member/intake?intake=x&patient=another-patient&extra=1', {
+        headers: { cookie: 'ph_member=synthetic-member-binding' },
+      }),
+    ),
+    400,
+  );
+  expect(audits).toHaveLength(2);
+});
