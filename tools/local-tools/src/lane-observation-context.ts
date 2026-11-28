@@ -6,7 +6,7 @@ import type { PinnedFile } from './compose-config.ts';
 
 export interface LaneObservationOptions {
   readonly workers?: 1 | 2 | 3 | 4;
-  /** Local phase failure bounds, defaults1000ms; may only be reduced. */
+  /** Local phase failure bounds, default 1000ms; ceilings at failureLimitMs/readinessLimitMs. */
   readonly readinessFailureMs?: number;
   readonly observationFailureMs?: number;
   readonly shutdownFailureMs?: number;
@@ -42,7 +42,7 @@ interface Slot {
   readonly port: MessagePort;
   readonly signal: Int32Array;
   readonly exited: Promise<void>;
-  readonly ready: Promise<void>;
+  readonly startupError: () => Error | undefined;
 }
 interface Context {
   readonly id: symbol;
@@ -54,7 +54,10 @@ interface Context {
 }
 const storage = new AsyncLocalStorage<Context>();
 let owner: Context | undefined;
-const failureLimitMs = 1000; // Fails closed; never enlarges caller/test deadlines.
+// Every phase fails closed. Only readiness may exceed failureLimitMs, and only when a
+// caller asks: no source is read and no effect runs until all workers are ready.
+const failureLimitMs = 1000;
+const readinessLimitMs = 10000;
 
 export class LaneObservationUnknown extends Error {
   readonly disposition = 'UNKNOWN';
@@ -80,10 +83,10 @@ function remaining(context: Context, phase: 'readiness' | 'observation' | 'shutd
       : context.options.outerDeadline - performance.now(),
   );
 }
-function phaseBound(value: number | undefined): number {
+function phaseBound(value: number | undefined, ceiling = failureLimitMs): number {
   const bound = value ?? failureLimitMs;
-  if (!Number.isFinite(bound) || bound <= 0 || bound > failureLimitMs)
-    throw new Error('Local observer failure bound must be >0 and <=1000ms');
+  if (!Number.isFinite(bound) || bound <= 0 || bound > ceiling)
+    throw new Error(`Local observer failure bound must be >0 and <=${ceiling}ms`);
   return bound;
 }
 function poison(context: Context, cause: Error): void {
@@ -124,7 +127,7 @@ async function bounded<T>(promise: Promise<T>, milliseconds: number): Promise<T>
 }
 function startSlot(context: Context): Slot {
   const channel = new MessageChannel();
-  const signal = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  const signal = new Int32Array(new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT));
   // Source route uses Node24 erasable TS; tsc rewrites this relative suffix for dist.
   const workerUrl = new URL(
     import.meta.url.endsWith('.ts')
@@ -154,21 +157,18 @@ function startSlot(context: Context): Slot {
   const exited = new Promise<void>((resolve) => {
     worker.once('exit', () => resolve());
   });
-  const ready = new Promise<void>((resolve, reject) => {
-    worker.once('message', (value: unknown) => {
-      if (value === 'ready') resolve();
-      else reject(new Error('Invalid observer readiness message'));
-    });
-    worker.once('error', reject);
-    worker.once('exit', () => reject(new Error('Observer exited before readiness')));
+  // Startup errors arrive on the event loop. Retain their original cause even
+  // when synchronous readiness reaches its bound before that event is delivered.
+  let startupFailure: Error | undefined;
+  worker.once('error', (error) => {
+    startupFailure = error;
   });
-  void ready.catch(() => {}); // Startup may abort before aggregate readiness attaches.
   worker.on('error', (error) => poison(context, error));
   worker.on('exit', () => {
     if (context.phase !== 'closing' && context.phase !== 'UNKNOWN')
       poison(context, new Error('Observer exited unexpectedly'));
   });
-  return { worker, port: channel.port1, signal, exited, ready };
+  return { worker, port: channel.port1, signal, exited, startupError: () => startupFailure };
 }
 async function cleanup(context: Context): Promise<void> {
   context.phase = 'closing';
@@ -229,7 +229,7 @@ export async function withLaneObservationContext<T>(
     id: Symbol('lane-observation-owner'),
     options: Object.freeze({
       workers: count,
-      readinessFailureMs: phaseBound(options.readinessFailureMs),
+      readinessFailureMs: phaseBound(options.readinessFailureMs, readinessLimitMs),
       observationFailureMs: phaseBound(options.observationFailureMs),
       shutdownFailureMs: phaseBound(options.shutdownFailureMs),
       ...(outerDeadline === undefined ? {} : { outerDeadline }),
@@ -240,22 +240,48 @@ export async function withLaneObservationContext<T>(
     failure: undefined,
   };
   owner = context;
+  let result!: T;
+  let failed = false;
+  let starting = true;
+  let startupFailed = false;
+  let failure: unknown;
   try {
     const readinessDeadline = performance.now() + remaining(context, 'readiness');
     for (let index = 0; index < count; index++) context.slots.push(startSlot(context));
-    await bounded(
-      Promise.all(context.slots.map((slot) => slot.ready)),
-      readinessDeadline - performance.now(),
-    );
+    // Readiness is bounded by one existing phase deadline for all slots. Waiting
+    // on the worker's own signal avoids an event-loop turn before CLI dispatch.
+    // It does not attest process exit; cleanup below still awaits actual exits.
+    for (const slot of context.slots) {
+      while (Atomics.load(slot.signal, 1) !== 1) {
+        const milliseconds = readinessDeadline - performance.now();
+        if (!(milliseconds > 0)) throw new Error('Lane observer lifecycle wait expired');
+        Atomics.wait(slot.signal, 1, 0, milliseconds);
+      }
+      const message = receiveMessageOnPort(slot.port);
+      if (message?.message !== 'ready') throw new Error('Invalid observer readiness message');
+    }
+    if (performance.now() >= readinessDeadline)
+      throw new Error('Lane observer lifecycle wait expired');
     if (context.failure) throw context.failure;
     context.phase = 'idle';
-    return await storage.run(context, operation);
+    starting = false;
+    result = await storage.run(context, operation);
   } catch (error) {
+    failed = true;
+    startupFailed = starting;
+    failure = error;
     poison(context, error instanceof Error ? error : new Error(String(error)));
-    throw error;
   } finally {
     await cleanup(context);
   }
+  // Actual-exit cleanup also delivers a fatal startup error queued while the
+  // owner waited. Preserve that original cause rather than masking it as timeout.
+  if (failed) {
+    if (startupFailed)
+      throw context.slots.map((slot) => slot.startupError()).find(Boolean) ?? failure;
+    throw failure;
+  }
+  return result;
 }
 
 function reply(
