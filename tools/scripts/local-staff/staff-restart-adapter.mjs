@@ -1,3 +1,4 @@
+/* global AbortSignal */
 import { EventEmitter } from 'node:events';
 import { Buffer } from 'node:buffer';
 import { StringDecoder } from 'node:string_decoder';

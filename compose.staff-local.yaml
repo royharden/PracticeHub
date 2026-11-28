@@ -15,6 +15,7 @@ services:
     healthcheck:
       test: !override ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U practicehub -d practicehub']
   minio:
+    image: docker.io/jcometki/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
     mem_limit: 512m
     cpus: 1.0
     pids_limit: 128

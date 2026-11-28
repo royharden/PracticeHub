@@ -10,12 +10,18 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadTarget, sanitizedEnvironment, verifyPins } from './local-staff/config.mjs';
 import { validateRetainedContainer } from './local-staff/resources.mjs';
+import { resumeInstance, saveInstanceSettings } from './local-staff/app-only.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const tenantId = 'northwind-synthetic';
 const owner = ['-U', 'practicehub', '-d', 'practicehub'];
 const options = process.argv.slice(2);
 const withSigner = options.includes('--wrong-signer');
+// Start the app again on the retained database and object store: no Compose start, no
+// migration, no seed and no new session row. Needs an earlier fresh setup of the same target.
+const appOnly = options.includes('--app-only');
+// Explicit pilot mode: caller identity is the agent-ports claim owner, not a Factory admission.
+const pilot = options.includes('--pilot');
 let target;
 let childEnv;
 let compose;
@@ -290,11 +296,20 @@ try {
   if (configIndex < 0 || options.filter((o) => o === '--config').length !== 1)
     throw new Error('one --config path required');
   const remaining = options.filter((_, i) => i !== configIndex && i !== configIndex + 1);
-  if (remaining.some((o) => !['--wrong-signer', '--install', '--fetch-dependencies'].includes(o)))
+  if (
+    remaining.some(
+      (o) =>
+        !['--wrong-signer', '--install', '--fetch-dependencies', '--app-only', '--pilot'].includes(
+          o,
+        ),
+    )
+  )
     throw new Error('unknown option');
+  if (appOnly && remaining.includes('--install'))
+    throw new Error('--app-only installs and builds nothing; it cannot be combined with --install');
   if (remaining.includes('--fetch-dependencies') && !remaining.includes('--install'))
     throw new Error('--fetch-dependencies requires --install');
-  target = loadTarget(options[configIndex + 1], root, process.env.CODEX_THREAD_ID);
+  target = loadTarget(options[configIndex + 1], root, process.env.CODEX_THREAD_ID, { pilot });
   deadlineAt = Date.now() + target.maxRunSeconds * 1000;
   if (process.version !== 'v24.18.0') throw new Error('installed Node 24.18.0 required');
   project = target.project;
@@ -319,6 +334,10 @@ try {
   );
   verifyPins(root, target.sourcePins, sqlInputs);
   console.log(`Validated explicit synthetic target ${project}; owner ${target.ownerId}.`);
+  if (pilot)
+    console.log(
+      `PILOT MODE: caller identity is the agent-ports claim owner ${target.claim.owner.callsign}; no Factory admission was read. All other checks ran.`,
+    );
 } catch (error) {
   fail(error.message);
 }
@@ -421,7 +440,8 @@ async function validateRetainedResources(requirePresent = false) {
     }
   }
 }
-await validateRetainedResources();
+// App-only starts nothing, so every retained resource must already be there.
+await validateRetainedResources(appOnly);
 
 const networks = required(
   await run(target.tools.docker, ['network', 'ls', '-q']),
@@ -460,29 +480,6 @@ if (networks.length) {
     }
 }
 
-if (options.includes('--install')) {
-  required(
-    await run(process.execPath, [
-      target.tools.pnpm,
-      'install',
-      '--frozen-lockfile',
-      '--ignore-scripts',
-      ...(options.includes('--fetch-dependencies') ? [] : ['--offline']),
-      '--store-dir',
-      join(target.runtimeDir, 'pnpm-store'),
-    ]),
-    'explicit dependency bootstrap',
-  );
-}
-for (const args of [
-  ['--filter', '@practicehub/web', 'run', 'build'],
-  ['--filter', '@practicehub/web', 'run', 'build:server'],
-  ['--filter', '@practicehub/local-tools', 'run', 'build'],
-]) {
-  const result = required(await run(process.execPath, [target.tools.pnpm, ...args]), 'staff build');
-  console.log(result.stdout);
-}
-
 async function loadTools() {
   const dist = join(root, 'tools/local-tools/dist');
   try {
@@ -497,19 +494,57 @@ async function loadTools() {
   }
 }
 
-const { seedPaths, activePsqlSql, discoverMigrations, psqlArguments, runMigrationsAsync } =
-  await loadTools();
+let seedPaths, psqlArguments, runMigrationsAsync, migrations, seeds, activation;
+let sessionId;
+if (appOnly) {
+  try {
+    sessionId = await resumeInstance({ target, tenantId, wrongSigner: withSigner, compose, run });
+  } catch (error) {
+    fail(error.message);
+  }
+  console.log(
+    `App-only restart on retained ${project}: no Compose start, migration, seed or session insert; reusing session ${sessionId}.`,
+  );
+} else {
+  if (options.includes('--install')) {
+    required(
+      await run(process.execPath, [
+        target.tools.pnpm,
+        'install',
+        '--frozen-lockfile',
+        '--ignore-scripts',
+        ...(options.includes('--fetch-dependencies') ? [] : ['--offline']),
+        '--store-dir',
+        join(target.runtimeDir, 'pnpm-store'),
+      ]),
+      'explicit dependency bootstrap',
+    );
+  }
+  for (const args of [
+    ['--filter', '@practicehub/web', 'run', 'build'],
+    ['--filter', '@practicehub/web', 'run', 'build:server'],
+    ['--filter', '@practicehub/local-tools', 'run', 'build'],
+  ]) {
+    const result = required(
+      await run(process.execPath, [target.tools.pnpm, ...args]),
+      'staff build',
+    );
+    console.log(result.stdout);
+  }
 
-// Validate the whole batch before any effect, as the local CLI does.
-const migrations = discoverMigrations(root);
-for (const migration of migrations) activePsqlSql(migration.bytes.toString('utf8'));
-const seeds = seedPaths.map((path) => ({ path, sql: readFileSync(join(root, path)) }));
-for (const seed of seeds) activePsqlSql(seed.sql.toString('utf8'));
-const activation = readFileSync(join(root, capabilityActivation));
-activePsqlSql(activation.toString('utf8'));
-verifyPins(root, target.sourcePins, [...seedPaths, capabilityActivation]);
+  const tools = await loadTools();
+  ({ seedPaths, psqlArguments, runMigrationsAsync } = tools);
 
-const sessionId = `nsn-staff-journey-${randomBytes(6).toString('hex')}`;
+  // Validate the whole batch before any effect, as the local CLI does.
+  migrations = tools.discoverMigrations(root);
+  for (const migration of migrations) tools.activePsqlSql(migration.bytes.toString('utf8'));
+  seeds = seedPaths.map((path) => ({ path, sql: readFileSync(join(root, path)) }));
+  for (const seed of seeds) tools.activePsqlSql(seed.sql.toString('utf8'));
+  activation = readFileSync(join(root, capabilityActivation));
+  tools.activePsqlSql(activation.toString('utf8'));
+  verifyPins(root, target.sourcePins, [...seedPaths, capabilityActivation]);
+  sessionId = `nsn-staff-journey-${randomBytes(6).toString('hex')}`;
+}
 const webRoot = join(root, 'apps/web/dist');
 const serverEntry = join(root, 'apps/server/dist/staff-main.js');
 const config = {
@@ -556,82 +591,85 @@ for (const { port } of instances) {
   if (await listening(port)) fail(`port ${port} is in use. Stop the running app first.`);
 }
 
-console.log(`Starting PostgreSQL and MinIO (compose project ${project})...`);
-verifyPins(root, target.sourcePins, [...seedPaths, capabilityActivation]);
-// An existing journey container is never recreated, so a compose edit does not reach it.
-required(
-  await run(target.tools.compose, [
-    ...compose,
-    'up',
-    '--detach',
-    '--pull',
-    'never',
-    '--no-build',
-    '--wait',
-    '--wait-timeout',
-    '90',
-    '--no-recreate',
-    'app-postgres',
-    'minio',
-  ]),
-  'compose up',
-);
-await validateRetainedResources(true);
+if (!appOnly) {
+  console.log(`Starting PostgreSQL and MinIO (compose project ${project})...`);
+  verifyPins(root, target.sourcePins, [...seedPaths, capabilityActivation]);
+  // An existing journey container is never recreated, so a compose edit does not reach it.
+  required(
+    await run(target.tools.compose, [
+      ...compose,
+      'up',
+      '--detach',
+      '--pull',
+      'never',
+      '--no-build',
+      '--wait',
+      '--wait-timeout',
+      '90',
+      '--no-recreate',
+      'app-postgres',
+      'minio',
+    ]),
+    'compose up',
+  );
+  await validateRetainedResources(true);
 
-console.log(`Applying ${migrations.length} migrations...`);
-const report = await runMigrationsAsync(migrations, (sql) => psql(sql, psqlArguments));
-console.log(`Migrations: ${report.applied} applied, ${report.skipped} already applied.`);
+  console.log(`Applying ${migrations.length} migrations...`);
+  const report = await runMigrationsAsync(migrations, (sql) => psql(sql, psqlArguments));
+  console.log(`Migrations: ${report.applied} applied, ${report.skipped} already applied.`);
 
-// Activation events skip on conflict, so a database holding the earlier package-labelled rows
-// could never be corrected by a repeat. Stop rather than leave them in the log.
-const earlier = required(
-  await psql(
-    `SELECT count(*) FROM platform_core.capability_event
+  // Activation events skip on conflict, so a database holding the earlier package-labelled rows
+  // could never be corrected by a repeat. Stop rather than leave them in the log.
+  const earlier = required(
+    await psql(
+      `SELECT count(*) FROM platform_core.capability_event
       WHERE event_id IN ('synthetic-cap-evt-0032', 'synthetic-cap-evt-0033')
         AND evidence_refs::text ~ 'wp-0';`,
-    psqlArguments,
-  ),
-  'activation history check',
-);
-if (earlier.stdout.trim() !== '0') {
-  fail(`this database holds an earlier capability activation. Use a new volume for ${project}.`);
-}
+      psqlArguments,
+    ),
+    'activation history check',
+  );
+  if (earlier.stdout.trim() !== '0') {
+    fail(`this database holds an earlier capability activation. Use a new volume for ${project}.`);
+  }
 
-console.log(`Applying ${seeds.length} synthetic seed files...`);
-for (const seed of seeds) required(await psql(seed.sql, psqlArguments), seed.path);
+  console.log(`Applying ${seeds.length} synthetic seed files...`);
+  for (const seed of seeds) required(await psql(seed.sql, psqlArguments), seed.path);
 
-// On every run: re-seeding resets these grants, and this file restores them.
-console.log('Applying the journey capability activation...');
-required(await psql(activation, psqlArguments), capabilityActivation);
+  // On every run: re-seeding resets these grants, and this file restores them.
+  console.log('Applying the journey capability activation...');
+  required(await psql(activation, psqlArguments), capabilityActivation);
 
-required(
-  await run(target.tools.compose, [
-    ...compose,
-    'exec',
-    '-T',
-    'minio',
-    'sh',
-    '-c',
-    'mc alias set journey http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc mb --ignore-existing journey/documents',
-  ]),
-  'bucket setup',
-);
+  required(
+    await run(target.tools.compose, [
+      ...compose,
+      'exec',
+      '-T',
+      'minio',
+      'sh',
+      '-c',
+      'mc alias set journey http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc mb --ignore-existing journey/documents',
+    ]),
+    'bucket setup',
+  );
 
-// Written with the host clock: the server compares against it, and a database clock running
-// ahead would make a fresh session look like it comes from the future.
-const startedAt = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
-required(
-  await psql(
-    `INSERT INTO identity.auth_session
+  // Written with the host clock: the server compares against it, and a database clock running
+  // ahead would make a fresh session look like it comes from the future.
+  const startedAt = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
+  required(
+    await psql(
+      `INSERT INTO identity.auth_session
        (tenant_id, session_id, person_id, principal, staff_account_id, device_id,
         assurance, status, created_at, last_activity_at, step_up_at, revoked_reason, synthetic)
      VALUES ('${tenantId}', '${sessionId}', 'np-morgan-lee', 'staff', 'nsa-morgan-lee',
              'nde-morgan-workstation', 'aal2', 'active', '${startedAt}', '${startedAt}',
              NULL, NULL, true);`,
-    psqlArguments,
-  ),
-  'synthetic session',
-);
+      psqlArguments,
+    ),
+    'synthetic session',
+  );
+  saveInstanceSettings(target, { sessionId, wrongSigner: withSigner });
+}
 
 console.log(`PostgreSQL and MinIO keep running. To stop them: docker compose -p ${project} stop`);
 const servers = instances.map((instance) => {

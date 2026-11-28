@@ -36,7 +36,8 @@ export function validateRetainedContainer(item, expected, image, target) {
   );
   same(item.HostConfig.PidsLimit, 128, 'PID cap');
   same(item.HostConfig.NanoCpus, 1000000000, 'CPU cap');
-  same(item.HostConfig.Memory, expected.mem_limit, 'memory cap');
+  // `compose config --format json` renders mem_limit as a string; Docker reports a number.
+  same(item.HostConfig.Memory, Number(expected.mem_limit), 'memory cap');
   same(item.HostConfig.Privileged, false, 'privileged');
   same(item.HostConfig.ReadonlyRootfs, false, 'root filesystem policy');
   same(item.HostConfig.NetworkMode, `${target.project}_default`, 'network mode');
