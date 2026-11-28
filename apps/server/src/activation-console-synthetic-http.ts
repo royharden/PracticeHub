@@ -1,0 +1,150 @@
+import { timingSafeEqual } from 'node:crypto';
+import type { ActivationConsoleTransitionRequestV1 } from '../../../modules/platform-core/src/activation-console-read-model.js';
+import { activationProofSelectionLimitsV1 } from '../../../modules/platform-core/src/activation-console-proof-selection.js';
+import type { createSyntheticActivationHost } from './activation-console-synthetic-host.js';
+
+export const adminSnapshotPath = '/api/activation-admin/snapshot';
+export const adminTransitionPath = '/api/activation-admin/transition';
+
+interface AdminHttpOptions {
+  readonly origin: string;
+  readonly sessionId: string;
+  /** Independent 32-byte hex values provisioned by trusted admin enrollment. */
+  readonly adminCookie: string;
+  readonly adminCsrf: string;
+  readonly port: ReturnType<typeof createSyntheticActivationHost>['console'];
+}
+
+function json(status: number, value: unknown) {
+  return Response.json(value, {
+    status,
+    headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
+  });
+}
+
+function matches(value: string, expected: string) {
+  return /^[0-9a-f]{64}$/.test(value) && timingSafeEqual(Buffer.from(value), Buffer.from(expected));
+}
+
+async function readDto(request: Request): Promise<ActivationConsoleTransitionRequestV1 | null> {
+  const limit = 32768;
+  if (!request.body || Number(request.headers.get('content-length')) > limit) return null;
+  const reader = request.body.getReader();
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      length += part.value.byteLength;
+      if (length > limit) {
+        await reader.cancel();
+        return null;
+      }
+      parts.push(part.value);
+    }
+    const body: unknown = JSON.parse(
+      new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(parts)),
+    );
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
+    const obj = body as Record<string, unknown>;
+    const keys = ['tenantId', 'moduleId', 'targetState', 'approvalIds', 'evidenceIds'];
+    const ids = (v: unknown): v is string[] =>
+      Array.isArray(v) &&
+      v.length <= activationProofSelectionLimitsV1.selectedPerList &&
+      v.every((id) => typeof id === 'string' && id.trim().length > 0);
+    if (
+      Object.keys(obj).length !== keys.length ||
+      !keys.every((k) => Object.hasOwn(obj, k)) ||
+      obj.tenantId !== 'northwind-synthetic' ||
+      obj.moduleId !== 'documents.intake' ||
+      obj.targetState !== 'simulated' ||
+      !ids(obj.approvalIds) ||
+      !ids(obj.evidenceIds)
+    )
+      return null;
+    return {
+      tenantId: obj.tenantId,
+      moduleId: obj.moduleId,
+      targetState: obj.targetState,
+      approvalIds: obj.approvalIds,
+      evidenceIds: obj.evidenceIds,
+    };
+  } catch {
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** No public session/bootstrap endpoint. The caller already authenticated and
+ * provisioned this isolated admin browser; never pass ordinary staff credentials. */
+export function createSyntheticActivationHttp({
+  origin,
+  sessionId,
+  adminCookie,
+  adminCsrf,
+  port,
+}: AdminHttpOptions) {
+  const local = new URL(origin);
+  if (
+    local.origin !== origin ||
+    local.protocol !== 'http:' ||
+    local.hostname !== '127.0.0.1' ||
+    !/^[a-z0-9][a-z0-9-]{0,63}$/.test(sessionId) ||
+    ![adminCookie, adminCsrf].every((v) => /^[0-9a-f]{64}$/.test(v)) ||
+    new Set([sessionId, adminCookie, adminCsrf]).size !== 3
+  )
+    throw new Error('Invalid dedicated admin binding.');
+  return async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    const claimedOrigin = request.headers.get('origin');
+    const host = request.headers.get('host');
+    const site = request.headers.get('sec-fetch-site');
+    if (
+      url.origin !== origin ||
+      (host !== null && host !== local.host) ||
+      (claimedOrigin !== null && claimedOrigin !== origin) ||
+      (site !== null && site !== 'same-origin' && site !== 'none')
+    )
+      return json(403, { error: 'origin-refused' });
+    const transition = url.pathname === adminTransitionPath;
+    if (
+      (!transition && url.pathname !== adminSnapshotPath) ||
+      request.url !== origin + url.pathname
+    )
+      return json(404, { error: 'unknown-route' });
+    if (request.method !== (transition ? 'POST' : 'GET'))
+      return json(405, { error: 'method-refused' });
+    if (transition && claimedOrigin !== origin) return json(403, { error: 'origin-refused' });
+    const prefix = 'ph_activation_admin=';
+    const cookies = (request.headers.get('cookie') ?? '')
+      .split(';')
+      .map((c) => c.trim())
+      .filter((c) => c.startsWith(prefix));
+    if (cookies.length !== 1 || !matches(cookies[0]?.slice(prefix.length) ?? '', adminCookie))
+      return json(401, { error: 'admin-session-required' });
+    if (transition) {
+      if (!matches(request.headers.get('x-activation-admin-csrf') ?? '', adminCsrf))
+        return json(403, { error: 'csrf-refused' });
+      if (
+        request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !==
+        'application/json'
+      )
+        return json(415, { error: 'json-required' });
+      const dto = await readDto(request);
+      if (!dto) return json(400, { error: 'invalid-request' });
+      try {
+        const result = await port.requestTransition(sessionId, dto);
+        return json(result.status === 'refused' ? 403 : 200, result);
+      } catch {
+        return json(503, { error: 'transition-unconfirmed' });
+      }
+    }
+    try {
+      return json(200, await port.loadSnapshot(sessionId, 'northwind-synthetic'));
+    } catch {
+      return json(503, { error: 'snapshot-unavailable' });
+    }
+  };
+}
