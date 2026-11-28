@@ -182,6 +182,8 @@ export class CommsLoopBinding implements LoopBinding {
         this.#consentAudits.push(audit.correlationRef);
         return Promise.resolve();
       },
+      // The synthetic ledger holds one unchanging opt-in; the send re-reads it at the attempt.
+      readConsentAtAttempt: () => Promise.resolve(this.consentState().state),
       appendTaskEventsOnce: (tenantId, idempotencyKey, events) => {
         if (tenantId !== this.#thread.tenantId) throw new Error('WP033_COMMS_TASK_TENANT_MISMATCH');
         if (!this.#taskEventKeys.has(idempotencyKey)) {
@@ -310,6 +312,7 @@ export async function runCommsConsentDenialProbe(): Promise<{
         audited = true;
         return Promise.resolve();
       },
+      readConsentAtAttempt: () => Promise.resolve(null),
       appendTaskEventsOnce: () => Promise.resolve(),
     },
     {

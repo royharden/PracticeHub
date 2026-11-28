@@ -4,6 +4,8 @@ import {
   type CanSendInput,
   type ConsentAuditInput,
   type ConsentDecision,
+  type ConsentPurpose,
+  type ConsentStateRow,
 } from '@practicehub/consent';
 import { holdingReplyEvents, type ContextPackage, type WorkItemEvent } from '@practicehub/events';
 
@@ -41,9 +43,24 @@ export interface CpaasPort {
   sendMessage(request: MessageSendRequest): Promise<MessageSendResult>;
 }
 
+export interface ConsentAttemptScope {
+  readonly tenantId: string;
+  readonly personRef: string;
+  readonly channel: 'sms';
+  readonly purpose: ConsentPurpose;
+  readonly asOf: string;
+}
+
 export interface AccountableMessagePorts {
   readonly cpaas: CpaasPort;
   appendConsentAudit(input: ConsentAuditInput): Promise<void>;
+  /**
+   * The current folded communication-scope consent for exactly this tenant, person, channel
+   * and purpose, read from the ledger at the send attempt (never the caller's snapshot).
+   * Returns null when nothing is on record, which denies. Required: a caller cannot opt out
+   * of the fence.
+   */
+  readConsentAtAttempt(scope: ConsentAttemptScope): Promise<ConsentStateRow | null>;
   appendTaskEventsOnce(
     tenantId: string,
     idempotencyKey: string,
@@ -83,32 +100,56 @@ export async function sendAccountableMessage(
   ) {
     throw new Error('consent scope does not match the actual thread send');
   }
-  const state = input.consent.state;
-  if (
-    state !== null &&
-    (state.tenantId !== input.thread.tenantId ||
-      state.personRef !== input.thread.personRef ||
-      state.scopeType !== 'communication' ||
-      state.channel !== input.thread.channel ||
-      state.purpose !== input.thread.purpose ||
-      state.scopeKey !==
-        canonicalConsentScopeKey({
-          channel: input.thread.channel,
-          purpose: input.thread.purpose,
-          type: 'communication',
-        }))
-  ) {
-    throw new Error('consent state does not match the actual thread send');
-  }
+  const requireOwnScope = (state: ConsentStateRow | null): void => {
+    if (
+      state !== null &&
+      (state.tenantId !== input.thread.tenantId ||
+        state.personRef !== input.thread.personRef ||
+        state.scopeType !== 'communication' ||
+        state.channel !== input.thread.channel ||
+        state.purpose !== input.thread.purpose ||
+        state.scopeKey !==
+          canonicalConsentScopeKey({
+            channel: input.thread.channel,
+            purpose: input.thread.purpose,
+            type: 'communication',
+          }))
+    ) {
+      throw new Error('consent state does not match the actual thread send');
+    }
+  };
+  const decide = (state: ConsentStateRow | null): ConsentDecision =>
+    canSend({
+      ...input.consent,
+      state,
+      actorRef: input.actorRef,
+      asOf: input.occurredAt,
+      occurredAt: input.occurredAt,
+    });
 
-  const consent = canSend({
-    ...input.consent,
-    actorRef: input.actorRef,
-    asOf: input.occurredAt,
-    occurredAt: input.occurredAt,
-  });
+  requireOwnScope(input.consent.state);
+  const consent = decide(input.consent.state);
   await ports.appendConsentAudit(consent.auditInput);
   if (!consent.allow) return { consent, rail: null, taskEvents: [] };
+
+  // Send-attempt fence. The caller's snapshot can be stale by now: consent may have been
+  // revoked while the decision above was being audited. Read it again and decide again;
+  // a refusal here is audited and nothing reaches the transport. A failed read or a
+  // state for another person or scope throws, which also sends nothing.
+  const atAttempt = await ports.readConsentAtAttempt({
+    tenantId: input.thread.tenantId,
+    personRef: input.thread.personRef,
+    channel: 'sms',
+    purpose: input.thread.purpose,
+    asOf: input.occurredAt,
+  });
+  requireOwnScope(atAttempt);
+  const fenced = decide(atAttempt);
+  if (!fenced.allow) {
+    await ports.appendConsentAudit(fenced.auditInput);
+    return { consent: fenced, rail: null, taskEvents: [] };
+  }
+  // Nothing is awaited between the decision above and this call.
 
   const rail = await ports.cpaas.sendMessage({
     tenantId: input.thread.tenantId,

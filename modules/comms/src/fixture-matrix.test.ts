@@ -84,6 +84,7 @@ async function execute(probe: string): Promise<boolean> {
         {
           cpaas: { sendMessage: rail },
           appendConsentAudit: async () => undefined,
+          readConsentAtAttempt: async () => state,
           appendTaskEventsOnce: async () => undefined,
         },
         {
