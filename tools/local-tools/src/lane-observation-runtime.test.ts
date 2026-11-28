@@ -6,7 +6,7 @@ import {
   writeFileSync,
   statSync,
   utimesSync,
-  symlinkSync,
+  readFileSync,
   rmSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,6 +15,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Worker as NativeWorker } from 'node:worker_threads';
 import type * as WorkerThreads from 'node:worker_threads';
 import type { PinnedFile } from './compose-config.js';
+import {
+  hostRealFileAliasKind,
+  permittedRealFileAliasKinds,
+  realFileAlias,
+} from './real-file-alias.test-support.js';
 
 // what_bug_this_catches: mocked G1 tests cannot detect broken src/dist entry
 // resolution, lost real-thread errors, authority reused after real byte mutation,
@@ -181,17 +186,31 @@ it('rechecks same-size restored-mtime bytes in a second admission on the same re
   expect(laneObservationOwnerState().active).toBe(false);
 });
 
-it('refuses a real file symlink with matching bytes through the product worker', async () => {
+// A REAL link through the REAL product worker. On CI (Linux) and on any host
+// with the file-symlink privilege this is a real file symlink; on CI an EPERM
+// rethrows, so CI never passes without it. Off CI, on a Windows account without
+// that privilege, it is a real junction to the pinned file's folder: still a
+// real link that the product refuses, not a skip, but one that only the realpath
+// clause catches. Leaf-symlink refusal on such a host is proven per clause in
+// pinned-file-guard.test.ts.
+const hostLinkKind = hostRealFileAliasKind();
+it(`refuses a real link with matching bytes through the product worker, on this host a ${hostLinkKind} (file symlink; ancestor junction where the host lacks the privilege)`, async () => {
   const { root, pin } = fixture();
-  const link = join(root, 'aliased.sql');
-  symlinkSync(pin.path, link, 'file');
+  const alias = realFileAlias(pin.path, join(root, 'aliased.sql'));
   let effects = 0;
-  await expect(
-    withLaneObservationContext({ workers: 1 }, async () => {
-      observeLaneSourcesSync([() => ({ ...pin, path: link })], noSerialAuthority);
-      effects++;
-    }),
-  ).rejects.toThrow(/regular non-link/);
+  try {
+    expect(alias.kind).toBe(hostLinkKind);
+    expect(permittedRealFileAliasKinds()).toContain(alias.kind);
+    expect(readFileSync(alias.path, 'utf8')).toBe(readFileSync(pin.path, 'utf8'));
+    await expect(
+      withLaneObservationContext({ workers: 1 }, async () => {
+        observeLaneSourcesSync([() => ({ ...pin, path: alias.path })], noSerialAuthority);
+        effects++;
+      }),
+    ).rejects.toThrow(/regular non-link/);
+  } finally {
+    alias.remove();
+  }
   expect(effects).toBe(0);
   expect(statSync(pin.path).isFile()).toBe(true);
   expect(state.stopped).toBe(1);
