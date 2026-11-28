@@ -1,52 +1,45 @@
-# Override for the synthetic staff journey, used only by tools/scripts/local-staff.mjs.
-# Fixed loopback ports and names from the agent-ports ledger (instance ph8-journey, compose
-# project ph-sf2-d20-j005). It starts app-postgres and minio only and never touches practicehub-*.
+# Used only after explicit ledger, source and resource validation by local-staff.mjs.
+# No defaults: Compose without the admitted target must refuse.
 services:
   app-postgres:
-    mem_limit: 768m
-    cpus: 2.0
-    container_name: ph-sf2-d20-j005-app-postgres
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 128
+    container_name: ${PH_COMPOSE_PROJECT:?explicit target required}-db
     labels:
       - agentports.project=ph
-      - agentports.instance=sf2-d20-j005
-      - agentports.owner=0140_Codex_gpt-61-sol_SF2_DL_SOL-PRACTICEHUB
+      - agentports.instance=${PH_INSTANCE:?explicit instance required}
+      - agentports.owner=${PH_OWNER:?explicit owner required}
     ports: !override
-      - '127.0.0.1:20130:5432'
-    # Over TCP, because the temporary server that runs during first init answers only the socket.
+      - '127.0.0.1:${PH_DB_PORT:?explicit port required}:5432'
     healthcheck:
       test: !override ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U practicehub -d practicehub']
-
   minio:
+    image: docker.io/jcometki/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
     mem_limit: 512m
     cpus: 1.0
-    container_name: ph-sf2-d20-j005-minio-9000
+    pids_limit: 128
+    container_name: ${PH_COMPOSE_PROJECT:?explicit target required}-sim
     labels:
       - agentports.project=ph
-      - agentports.instance=sf2-d20-j005
-      - agentports.owner=0140_Codex_gpt-61-sol_SF2_DL_SOL-PRACTICEHUB
+      - agentports.instance=${PH_INSTANCE:?explicit instance required}
+      - agentports.owner=${PH_OWNER:?explicit owner required}
     ports: !override
-      - '127.0.0.1:20131:9000'
-      - '127.0.0.1:20146:9001'
-
+      - '127.0.0.1:${PH_MINIO_PORT:?explicit port required}:9000'
+      - '127.0.0.1:${PH_CONSOLE_PORT:?explicit port required}:9001'
 volumes:
   app-postgres-data:
-    labels:
+    labels: &owner
       agentports.project: ph
-      agentports.instance: sf2-d20-j005
-      agentports.owner: 0140_Codex_gpt-61-sol_SF2_DL_SOL-PRACTICEHUB
+      agentports.instance: ${PH_INSTANCE:?explicit instance required}
+      agentports.owner: ${PH_OWNER:?explicit owner required}
   minio-data:
-    labels:
-      agentports.project: ph
-      agentports.instance: sf2-d20-j005
-      agentports.owner: 0140_Codex_gpt-61-sol_SF2_DL_SOL-PRACTICEHUB
+    labels: *owner
 networks:
   default:
     driver: bridge
     ipam:
       config:
-        - subnet: 10.0.0.0/28
-          gateway: 10.0.0.1
-    labels:
-      agentports.project: ph
-      agentports.instance: sf2-d20-j005
-      agentports.owner: 0140_Codex_gpt-61-sol_SF2_DL_SOL-PRACTICEHUB
+        - subnet: ${PH_SUBNET:?explicit subnet required}
+          gateway: ${PH_GATEWAY:?explicit gateway required}
+    labels: *owner

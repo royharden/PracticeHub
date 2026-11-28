@@ -52,19 +52,25 @@ export type RecoveryEvent =
 const unconfirmed = 'The operation could not be confirmed.';
 
 /**
- * Allow-list of submit refusals. invalid-request and too-large are raised before the service
+ * Allow-list of submit refusal code/status pairs. invalid-request and too-large are raised before the service
  * transaction from the payload alone, so the identical payload cannot have committed earlier.
  * refused and not-found are final for this identity, so nothing here offers Recover. They can come
  * from stored rows (the prior-intake branch of submit), and refused also covers a capability
  * denial; the code does not say which, so they do not show that nothing was committed. Every other
  * code, including unauthorized, csrf-refused and dependency-unavailable, says nothing about the
- * earlier write.
+ * earlier write. A known code with an inconsistent HTTP status also leaves the write unconfirmed.
  */
 function refusal(caught: unknown): IntakeOutcome {
   if (!(caught instanceof StaffApiError)) return { kind: 'unconfirmed', message: unconfirmed };
-  if (caught.code === 'invalid-request' || caught.code === 'too-large')
+  if (
+    (caught.code === 'invalid-request' && (caught.status === 400 || caught.status === 415)) ||
+    (caught.code === 'too-large' && caught.status === 413)
+  )
     return { kind: 'rejected', message: caught.message };
-  if (caught.code === 'refused' || caught.code === 'not-found')
+  if (
+    (caught.code === 'refused' && caught.status === 403) ||
+    (caught.code === 'not-found' && caught.status === 404)
+  )
     return { kind: 'held', message: caught.message };
   return { kind: 'unconfirmed', message: caught.message };
 }
@@ -80,7 +86,10 @@ export async function resolveIntake(
   } catch (caught) {
     return refusal(caught);
   }
-  if (result?.outcome === 'declined') return { kind: 'declined' };
+  // The server declines only a request that itself withheld collection consent. A declined body
+  // for a consented request proves nothing about an earlier commit, so the intake stays pending.
+  if (result?.outcome === 'declined' && request.collectionConsent === false)
+    return { kind: 'declined' };
   if (result?.outcome !== 'submitted' || result.documentId === undefined)
     return { kind: 'unconfirmed', message: 'Intake response did not confirm a document.' };
   try {

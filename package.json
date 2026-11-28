@@ -42,7 +42,7 @@
     "format:check": "prettier --check \"{apps,modules,packages,adapters,sims,tools}/**/*.{ts,json,mjs}\" \"*.{json,yaml,mjs}\" \".github/workflows/*.yml\"",
     "prepare": "git config core.hooksPath .githooks",
     "local:staff:build": "pnpm --filter @practicehub/web run build && pnpm --filter @practicehub/web run build:server",
-    "local:staff": "pnpm install --frozen-lockfile --ignore-scripts && pnpm local:staff:build && pnpm --filter @practicehub/local-tools run build && node tools/scripts/local-staff.mjs"
+    "local:staff": "node tools/scripts/local-staff.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -1,0 +1,240 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { CapabilityDeniedError, type CapabilityGrant } from '@practicehub/platform-core';
+import {
+  assertAuthorityRecordWellFormed,
+  pdpPolicyV1,
+  requireStepUp,
+  strictestSessionPolicy,
+  type AuthorityRecord,
+  type AuthSession,
+  type PdpActor,
+} from '@practicehub/identity';
+import { appendAuditRecord, type Queryable } from '../../../modules/events/src/store.js';
+import { createAuthSessionLoader } from '../../../modules/identity/src/auth-session-store.js';
+import {
+  PracticeHubIntakeReadStore,
+  type PersistedIntakeSubmission,
+} from '../../../modules/portal-intake/src/intake-read-store.js';
+import type {
+  PortalViewRequestV1,
+  PortalAuthorizationContext,
+} from '../../../modules/portal-intake/src/accessibility-types.js';
+import { TrustedPortalAuthorizationAdapter } from '../../../modules/portal-intake/src/proxy-intake-view.js';
+import { renderSyntheticPortalPage } from '../../web/src/portal-intake/portal-intake-view.js';
+
+interface MemberHttpOptions {
+  origin: string;
+  // Authenticate the opaque member cookie in the host's own member session store.
+  authenticateMember(cookie: string): Promise<{ tenantId: string; sessionId: string } | null>;
+  now(): string;
+  transaction<T>(tenantId: string, operation: (exec: Queryable) => Promise<T>): Promise<T>;
+  loadPresentation(
+    exec: Queryable,
+    submission: PersistedIntakeSubmission,
+    session: AuthSession,
+  ): Promise<{
+    page: Pick<
+      PortalViewRequestV1,
+      'definition' | 'overlay' | 'overlayPin' | 'preferences' | 'language'
+    >;
+    context: Pick<
+      PortalAuthorizationContext,
+      | 'partitionTags'
+      | 'providerState'
+      | 'patientState'
+      | 'subjectPatientRecordId'
+      | 'fulfilledObligations'
+    >;
+    grants: readonly CapabilityGrant[];
+  } | null>;
+}
+
+const currentAuthoritySql = `SELECT latest.* FROM (
+ SELECT DISTINCT ON (authority_id) tenant_id AS "tenantId", authority_id AS "authorityId", version, kind,
+ grantee_person_id AS "granteePersonId", subject_person_id AS "subjectPersonId", scope, jurisdiction,
+ evidence_ref AS "evidenceRef", triggering_evidence_ref AS "triggeringEvidenceRef",
+ written_consent_ref AS "writtenConsentRef", consent_captured_on::text AS "consentCapturedOn",
+ confidential_access_basis_ref AS "confidentialAccessBasisRef", effective_date::text AS "effectiveDate",
+ expires_on::text AS "expiresOn", renewal_owner_ref AS "renewalOwnerRef", verified_by AS "verifiedBy",
+ status, supersedes_version AS "supersedesVersion", ended_reason AS "endedReason", decided_by AS "decidedBy", synthetic
+ FROM identity.authority_record WHERE tenant_id=$1 ORDER BY authority_id,version DESC
+) latest WHERE "granteePersonId"=$2 AND "subjectPersonId"=$3 AND synthetic=true`;
+
+function response(status: number, html?: string) {
+  return new Response(html ?? null, {
+    status,
+    headers: {
+      'cache-control': 'private, no-store',
+      vary: 'Cookie',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'content-type': 'text/html; charset=utf-8',
+    },
+  });
+}
+
+export function createSyntheticPortalIntakeHttp(options: MemberHttpOptions) {
+  const origin = new URL(options.origin);
+  if (
+    origin.protocol !== 'http:' ||
+    origin.hostname !== '127.0.0.1' ||
+    origin.origin !== options.origin
+  ) {
+    throw new Error('A synthetic loopback origin is required');
+  }
+  return async function handle(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname !== '/member/intake') return response(404);
+    if (request.method !== 'GET') return response(405);
+    const host = request.headers.get('host');
+    const source = request.headers.get('origin');
+    if (
+      url.origin !== options.origin ||
+      (host !== null && host !== origin.host) ||
+      (source !== null && source !== options.origin) ||
+      ['same-site', 'cross-site'].includes(request.headers.get('sec-fetch-site') ?? '')
+    )
+      return response(403);
+    const patientRef = url.searchParams.get('patient'),
+      intakeRef = url.searchParams.get('intake');
+    if (
+      !patientRef ||
+      !intakeRef ||
+      [...url.searchParams].length !== 2 ||
+      ![patientRef, intakeRef].every((id) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(id))
+    )
+      return response(400);
+    const cookies = (request.headers.get('cookie') ?? '')
+      .split(';')
+      .map((part) => part.trim())
+      .filter((part) => part.startsWith('ph_member='));
+    const cookie = cookies[0]?.slice('ph_member='.length);
+    if (cookies.length !== 1 || !cookie || !/^[A-Za-z0-9_-]{1,256}$/.test(cookie))
+      return response(401);
+    try {
+      const member = await options.authenticateMember(cookie);
+      if (!member) return response(401);
+      return await options.transaction(member.tenantId, async (exec) => {
+        // Keep eligibility stable through the shared loader's activity update.
+        const eligibility = await exec.query(
+          `SELECT principal, synthetic FROM identity.auth_session
+           WHERE tenant_id=$1 AND session_id=$2 FOR NO KEY UPDATE`,
+          [member.tenantId, member.sessionId],
+        );
+        if (
+          eligibility.rows.length !== 1 ||
+          eligibility.rows[0]?.principal !== 'portal' ||
+          eligibility.rows[0].synthetic !== true
+        )
+          return response(401);
+        const at = options.now();
+        const session = await createAuthSessionLoader({
+          tenantForSession: () => member.tenantId,
+          now: () => at,
+          transaction: (_tenant, operation) => operation(exec),
+        })(member.sessionId);
+        if (!session || session.principal !== 'portal' || !session.synthetic) return response(401);
+        const store = new PracticeHubIntakeReadStore(exec, member.tenantId);
+        const submission = await store.loadSubmission(intakeRef);
+        if (!submission?.synthetic || submission.governedPersonRef !== patientRef)
+          return response(403);
+        const consent = (await store.loadCollectionConsentLog(intakeRef))
+          .filter((e) => e.sourceEventId === undefined)
+          .at(-1);
+        if (
+          !consent ||
+          consent.decision !== 'granted' ||
+          consent.prospectRef !== submission.prospectRef
+        )
+          return response(403);
+        const resources = await options.loadPresentation(exec, submission, session);
+        if (
+          !resources ||
+          resources.page.definition.definitionId !== submission.definitionId ||
+          resources.page.definition.version !== submission.definitionVersion
+        )
+          return response(403);
+        const subject = patientRef as AuthSession['personId'];
+        const actorRef = 'synthetic-portal:' + session.personId;
+        let actor: PdpActor;
+        if (subject === session.personId)
+          actor = { kind: 'patient', actorRef, personId: session.personId };
+        else {
+          const { rows } = await exec.query(currentAuthoritySql, [
+            member.tenantId,
+            session.personId,
+            subject,
+          ]);
+          const records: AuthorityRecord[] = [];
+          for (const row of rows) {
+            const record = Object.fromEntries(
+              Object.entries(row).filter(
+                ([key, value]) => value !== null || key === 'jurisdiction',
+              ),
+            ) as unknown as AuthorityRecord;
+            assertAuthorityRecordWellFormed(record);
+            if (
+              record.tenantId !== member.tenantId ||
+              record.granteePersonId !== session.personId ||
+              record.subjectPersonId !== subject ||
+              !record.synthetic
+            )
+              return response(403);
+            if (record.effectiveDate <= at.slice(0, 10)) records.push(record);
+          }
+          actor = {
+            kind: 'proxy',
+            actorRef,
+            personId: session.personId,
+            authorityRecords: records,
+          };
+        }
+        const trustedAuthorization = new TrustedPortalAuthorizationAdapter({
+          append: async (input) => {
+            const record = await appendAuditRecord(exec, input);
+            return {
+              auditId: record.auditId,
+              tenantId: record.tenantId,
+              entryHash: record.entryHash,
+              inputHash: createHash('sha256').update(JSON.stringify(input)).digest('hex'),
+              immutable: true,
+              synthetic: true,
+            };
+          },
+        });
+        const html = await renderSyntheticPortalPage({ patientRef, intakeRef }, async () => ({
+          session,
+          grants: resources.grants,
+          trustedAuthorization,
+          request: {
+            ...resources.page,
+            intakeRef,
+            prospectRef: submission.prospectRef,
+            collectionConsent: consent,
+            actorRole: actor.kind,
+            operation: 'render',
+            synthetic: true,
+            authorization: {
+              ...resources.context,
+              policy: pdpPolicyV1,
+              tenantId: member.tenantId,
+              actor,
+              subjectPersonId: subject,
+              purpose: 'patient-request',
+              stepUpSatisfied: requireStepUp(
+                session,
+                { role: 'portal', ...strictestSessionPolicy },
+                at,
+              ).satisfied,
+              occurredAt: at,
+              auditIdPrefix: 'portal-' + randomUUID(),
+            },
+          },
+        }));
+        return html === null ? response(403) : response(200, html);
+      });
+    } catch (error) {
+      return response(error instanceof CapabilityDeniedError ? 403 : 500);
+    }
+  };
+}

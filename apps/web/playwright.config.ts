@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
+  // One mapping for every imported file: workspace packages resolve to source, as in vite.config.ts.
+  tsconfig: './e2e/tsconfig.json',
   timeout: 120_000,
   testMatch: ['**/*.spec.ts', '**/*.test.ts', '**/*.test.mjs'],
   fullyParallel: false,

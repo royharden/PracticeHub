@@ -14,10 +14,20 @@ export interface RouteDecision {
   readonly tenantId: string;
   readonly incidentId: string;
   readonly severity: Severity;
+  readonly runbookRef: string;
+  readonly occurredAt: string;
   readonly channels: readonly Channel[];
   readonly onCallMemberRef: string | null;
   readonly pagerDelivered: boolean;
   readonly pagingIndependent: boolean;
+  readonly deliveryStatus: 'not_required' | 'primary_delivered' | 'fallback_delivered' | 'degraded';
+  /** Local routing facts for the caller's audit trail; not a durable audit write or human ack. */
+  readonly deliveryAttempts: readonly DeliveryAttempt[];
+}
+
+export interface DeliveryAttempt {
+  readonly path: 'primary' | 'independent';
+  readonly outcome: 'delivered' | 'vendor_down' | 'failed';
 }
 
 export interface OnCallRosterPort {

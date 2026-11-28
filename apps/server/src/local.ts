@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 
+import { adminSnapshotPath, adminTransitionPath } from './activation-console-synthetic-http.js';
 import { createStaffHttp } from './http.js';
 import type { NativeStaffJourneyOptions, StaffJourneyService } from './staff-journey.js';
 import type { SyntheticMinioOptions } from '../../../adapters/minio/src/blob-store.js';
@@ -11,6 +12,10 @@ export interface LocalStaffOptions {
   readonly sessionId: string;
   readonly webRoot: string;
   readonly service: StaffJourneyService;
+  /** Composed only from a separately admitted synthetic administrator enrollment. */
+  readonly activationAdmin?: (request: Request) => Promise<Response>;
+  /** Member portal handler with its own member-cookie resolver; never the staff session. */
+  readonly memberIntake?: (request: Request) => Promise<Response>;
 }
 
 const contentTypes: Readonly<Record<string, string>> = {
@@ -62,7 +67,8 @@ export function startLocalStaffApplication(
   }
   const origin = `http://127.0.0.1:${options.port}`;
   const handle = createStaffHttp({
-    ...options,
+    sessionId: options.sessionId,
+    service: options.service,
     origin,
     asset: staffAssets(options.webRoot),
   });
@@ -96,14 +102,42 @@ export function startLocalStaffApplication(
         outgoing.end('Invalid request target');
         return;
       }
+      // Admin and ordinary staff never share a handler: the raw target picks one, and only the
+      // two exact admin paths reach the admin handler. Anything else in that namespace, or any
+      // admin path when no administrator was enrolled, is refused before either handler runs.
+      const pathname = new URL(origin + target).pathname;
+      const adminNamespace = '/api/activation-admin';
+      const isAdminTarget = (value: string) =>
+        value === adminNamespace || value.startsWith(adminNamespace + '/');
+      const admin = isAdminTarget(target) || isAdminTarget(pathname);
+      // GET /member/intake and everything else under /member go to the member handler, ahead of
+      // the staff fallback. Without one, the namespace is refused: staff never answers for it.
+      const member = !admin && (pathname === '/member' || pathname.startsWith('/member/'));
+      const handleRequest = admin
+        ? options.activationAdmin
+        : member
+          ? options.memberIntake
+          : handle;
+      if (
+        !handleRequest ||
+        (admin && target !== adminSnapshotPath && target !== adminTransitionPath)
+      ) {
+        outgoing.writeHead(404, { 'cache-control': 'no-store' });
+        outgoing.end('Not found');
+        return;
+      }
       const request = new Request(origin + target, {
         method,
         headers,
         ...(method === 'GET' || method === 'HEAD'
           ? {}
-          : { body: Buffer.concat(chunks).toString('utf8') }),
+          : {
+              body: admin
+                ? new Uint8Array(Buffer.concat(chunks))
+                : Buffer.concat(chunks).toString('utf8'),
+            }),
       });
-      const response = await handle(request);
+      const response = await handleRequest(request);
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       outgoing.end(Buffer.from(await response.arrayBuffer()));
     })().catch(() => {

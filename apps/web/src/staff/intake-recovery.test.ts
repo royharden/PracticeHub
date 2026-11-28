@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { StaffApiError } from './api.js';
+import { StaffApi, StaffApiError } from './api.js';
 import type { StaffDocumentResult, StaffIntakeRequest } from './api.js';
 import {
   initialRecovery,
@@ -80,11 +80,11 @@ const refresh = (state: IntakeRecovery) => recoveryReducer(state, { type: 'readb
 const reset = (state: IntakeRecovery) =>
   recoveryReducer(state, { type: 'reset', freshRequestId: 'after-reset' });
 
-async function strandedIntake() {
+async function strandedIntake(collectionConsent = fields.collectionConsent) {
   const server = committingServer();
   server.dropNextResponse = true;
   const start = initialRecovery('first');
-  const request = intakeRequest(start, fields);
+  const request = intakeRequest(start, { ...fields, collectionConsent });
   const { state } = await settle(start, server, request);
   return { server, state, request };
 }
@@ -258,8 +258,9 @@ describe('recovery outcomes', () => {
     expect(outcomeMessage(outcome)).not.toContain('Recover');
   });
 
+  // A real server declines only a request whose own collection consent is false.
   it('declined is authoritative, resolves it and retires the identity', async () => {
-    const { state, request } = await strandedIntake();
+    const { state, request } = await strandedIntake(false);
     const port: IntakePort = {
       submit: async () => ({ outcome: 'declined' }),
       document: vi.fn(),
@@ -270,6 +271,36 @@ describe('recovery outcomes', () => {
     expect(next).toEqual(initialRecovery('fresh'));
     expect(intakeRequest(next, { ...fields, documentText: 'second' }).requestId).toBe('fresh');
   });
+
+  // what_bug_this_catches: a declined body for a consented request retired a committed intake's
+  // identity and said it was not submitted, so the next submit could duplicate it.
+  it.each([
+    ['a stranded, committed', true],
+    ['a first-attempt', false],
+  ])(
+    'declined for %s consented request stays unconfirmed and keeps its identity',
+    async (_name, stranded) => {
+      const start = initialRecovery('first');
+      const { state, request } = stranded
+        ? await strandedIntake()
+        : { state: start, request: intakeRequest(start, fields) };
+      expect(request.collectionConsent).toBe(true);
+      const port: IntakePort = {
+        submit: async () => ({ outcome: 'declined' }),
+        document: vi.fn(),
+      };
+      const { outcome, state: next } = await settle(state, port, request);
+      expect(outcome).toEqual({
+        kind: 'unconfirmed',
+        message: 'Intake response did not confirm a document.',
+      });
+      expect(outcomeMessage(outcome)).not.toContain('Intake was not submitted');
+      expect(port.document).not.toHaveBeenCalled();
+      expect(next).toEqual({ requestId: 'first', pending: request, uncertain: true });
+      expect(mayReset(next)).toBe(false);
+      expect(intakeRequest(next, { ...fields, documentText: 'second' })).toBe(request);
+    },
+  );
 
   it('a first-attempt definite refusal never becomes uncertain', async () => {
     const start = initialRecovery('first');
@@ -315,5 +346,232 @@ describe('next step', () => {
       ],
     ];
     for (const [outcome, message] of outcomes) expect(outcomeMessage(outcome)).toBe(message);
+  });
+});
+
+// what_bug_this_catches: HTTP200 malformed document JSON falsely confirmed a submitted intake.
+afterEach(() => vi.unstubAllGlobals());
+it.each([
+  ['null', null],
+  ['array', []],
+  ['partial', { documentId: selected.documentId }],
+  ['wrong version type', { ...selected, version: '0' }],
+])(
+  'keeps malformed successful document readback pending without retry or a new identity: %s',
+  async (_name, body) => {
+    const transport = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ outcome: 'submitted', documentId: selected.documentId })),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify(body)));
+    vi.stubGlobal('fetch', transport);
+    const start = initialRecovery('first');
+    const request = intakeRequest(start, fields);
+    const { outcome, state } = await settle(start, new StaffApi(), request);
+    expect(outcome.kind).toBe('unconfirmed');
+    expect(outcomeMessage(outcome)).not.toContain('Nothing was recorded');
+    expect(state).toEqual({ requestId: 'first', pending: request, uncertain: true });
+    expect(reset(state)).toEqual(state);
+    expect(intakeRequest(state, { ...fields, documentText: 'edited' })).toBe(request);
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(transport.mock.calls.map((call) => call[0])).toEqual(['/api/intake', '/api/document']);
+  },
+);
+// what_bug_this_catches: guarding malformed bodies must still confirm a valid authoritative readback.
+it('confirms valid intake document through the actual API without retry', async () => {
+  const transport = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ outcome: 'submitted', documentId: selected.documentId })),
+    )
+    .mockResolvedValueOnce(new Response(JSON.stringify(selected)));
+  vi.stubGlobal('fetch', transport);
+  const start = initialRecovery('first');
+  const { outcome, state } = await settle(start, new StaffApi(), intakeRequest(start, fields));
+  expect(outcome).toEqual({ kind: 'submitted', document: selected });
+  expect(state).toEqual(start);
+  expect(transport).toHaveBeenCalledTimes(2);
+});
+
+// what_bug_this_catches: the actual API passed an unpaired declined body through as authoritative.
+it.each([
+  [true, 'unconfirmed'],
+  [false, 'declined'],
+])(
+  'through the actual API, declined for collectionConsent=%s is %s',
+  async (collectionConsent, kind) => {
+    const transport = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ outcome: 'declined' })));
+    vi.stubGlobal('fetch', transport);
+    const start = initialRecovery('first');
+    const request = intakeRequest(start, { ...fields, collectionConsent });
+    const { outcome, state } = await settle(start, new StaffApi(), request);
+    expect(outcome.kind).toBe(kind);
+    expect(state).toEqual(
+      collectionConsent
+        ? { requestId: 'first', pending: request, uncertain: true }
+        : initialRecovery('fresh'),
+    );
+    expect(transport).toHaveBeenCalledTimes(1);
+  },
+);
+
+// what_bug_this_catches: a valid B readback falsely selected B and released intake A's pending identity.
+it('retains intake A after a mismatched document and recovers only on explicit same-identity Recover', async () => {
+  const transport = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ outcome: 'submitted', documentId: selected.documentId })),
+    )
+    .mockResolvedValueOnce(new Response(JSON.stringify({ ...selected, documentId: 'document-B' })));
+  vi.stubGlobal('fetch', transport);
+  const api = new StaffApi();
+  const start = initialRecovery('first');
+  const request = intakeRequest(start, fields);
+  const first = await settle(start, api, request);
+  expect(first.outcome).toEqual({
+    kind: 'unconfirmed',
+    message: 'The operation could not be confirmed.',
+  });
+  expect(outcomeMessage(first.outcome)).not.toContain('Nothing was recorded');
+  expect(first.state).toEqual({ requestId: 'first', pending: request, uncertain: true });
+  expect(first.state.pending).toBe(request);
+  expect(mayReset(first.state)).toBe(false);
+  expect(reset(first.state)).toEqual(first.state);
+  expect(refresh(first.state)).toEqual(first.state);
+  expect(transport).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(transport.mock.calls[1]?.[1]?.body as string)).toEqual({
+    documentId: selected.documentId,
+  });
+
+  // The explicit Recover action reuses the retained request despite edited form fields.
+  transport
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ outcome: 'submitted', documentId: selected.documentId })),
+    )
+    .mockResolvedValueOnce(new Response(JSON.stringify(selected)));
+  const retained = intakeRequest(first.state, { ...fields, documentText: 'edited' });
+  expect(retained).toBe(request);
+  const recovered = await settle(first.state, api, retained);
+  expect(recovered.outcome).toEqual({ kind: 'submitted', document: selected });
+  expect(recovered.state).toEqual(start);
+  expect(mayReset(recovered.state)).toBe(true);
+  expect(transport).toHaveBeenCalledTimes(4);
+  expect(transport.mock.calls.map((call) => call[0])).toEqual([
+    '/api/intake',
+    '/api/document',
+    '/api/intake',
+    '/api/document',
+  ]);
+  expect(JSON.parse(transport.mock.calls[0]?.[1]?.body as string)).toEqual(request);
+  expect(JSON.parse(transport.mock.calls[2]?.[1]?.body as string)).toEqual(request);
+  expect(JSON.parse(transport.mock.calls[3]?.[1]?.body as string)).toEqual({
+    documentId: selected.documentId,
+  });
+});
+
+describe('refusal code and HTTP status through the actual API', () => {
+  // what_bug_this_catches: a wrong-status refusal retired a stranded request on the code alone.
+  const inconsistentPairs = [
+    ...[400, 415, 403, 404, 401, 500, 503].map((status) => ['too-large', status] as const),
+    ...[413, 403, 404, 401, 500, 503].map((status) => ['invalid-request', status] as const),
+    ...[400, 415, 413, 404, 401, 500, 503].map((status) => ['refused', status] as const),
+    ...[400, 415, 413, 403, 401, 500, 503].map((status) => ['not-found', status] as const),
+  ];
+
+  async function strandedThroughApi() {
+    const transport = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', transport);
+    const api = new StaffApi();
+    const start = initialRecovery('first');
+    const request = intakeRequest(start, fields);
+    const first = await settle(start, api, request);
+    expect(first.outcome.kind).toBe('unconfirmed');
+    expect(first.state.pending).toBe(request);
+    return { transport, api, start, request, state: first.state };
+  }
+
+  it.each(inconsistentPairs)(
+    '%s/%i retains the pending payload and only recovers on explicit same-identity Recover',
+    async (code, status) => {
+      const { transport, api, start, request, state } = await strandedThroughApi();
+      transport.mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code, message: 'Inconsistent refusal.' } }), {
+          status,
+        }),
+      );
+      const retained = intakeRequest(state, { ...fields, documentText: 'edited' });
+      expect(retained).toBe(request);
+      const next = await settle(state, api, retained);
+      expect(next.outcome.kind).toBe('unconfirmed');
+      expect(outcomeMessage(next.outcome)).not.toContain('Nothing was recorded');
+      expect(next.state).toEqual(state);
+      expect(next.state.pending).toBe(request);
+      expect(next.state.requestId).toBe('first');
+      expect(next.state.uncertain).toBe(true);
+      expect(mayReset(next.state)).toBe(false);
+      expect(reset(next.state)).toBe(next.state);
+      expect(refresh(next.state)).toEqual(next.state);
+      expect(intakeRequest(next.state, { ...fields, collectionConsent: false })).toBe(request);
+      expect(nextStep(next.state)).toContain('Select Recover intake');
+      expect(transport).toHaveBeenCalledTimes(2);
+      expect(transport.mock.calls.map((call) => call[0])).toEqual(['/api/intake', '/api/intake']);
+      for (const call of transport.mock.calls) {
+        expect(JSON.parse((call[1] as RequestInit).body as string)).toEqual(request);
+      }
+
+      // No retry happens until this explicit Recover action; the original identity is reused.
+      transport
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ outcome: 'submitted', documentId: selected.documentId })),
+        )
+        .mockResolvedValueOnce(new Response(JSON.stringify(selected)));
+      const recovered = await settle(next.state, api, intakeRequest(next.state, fields));
+      expect(recovered.outcome).toEqual({ kind: 'submitted', document: selected });
+      expect(recovered.state).toEqual(start);
+      expect(mayReset(recovered.state)).toBe(true);
+      expect(transport).toHaveBeenCalledTimes(4);
+      expect(transport.mock.calls.map((call) => call[0])).toEqual([
+        '/api/intake',
+        '/api/intake',
+        '/api/intake',
+        '/api/document',
+      ]);
+      expect(JSON.parse((transport.mock.calls[2]?.[1] as RequestInit).body as string)).toEqual(
+        request,
+      );
+    },
+  );
+
+  // what_bug_this_catches: requiring a matching status must preserve all five real refusal pairs.
+  it.each([
+    ['invalid-request', 400, 'rejected'],
+    ['invalid-request', 415, 'rejected'],
+    ['too-large', 413, 'rejected'],
+    ['refused', 403, 'held'],
+    ['not-found', 404, 'held'],
+  ] as const)('%s/%i remains %s and retires the pending identity', async (code, status, kind) => {
+    const { transport, api, request, state } = await strandedThroughApi();
+    transport.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code, message: 'Contract refusal.' } }), { status }),
+    );
+    const next = await settle(state, api, request);
+    expect(next.outcome).toEqual({ kind, message: 'Contract refusal.' });
+    expect(next.state).toEqual(initialRecovery('fresh'));
+    expect(mayReset(next.state)).toBe(true);
+    expect(nextStep(next.state)).toBe('');
+    const message = outcomeMessage(next.outcome);
+    expect(message).toContain('Contract refusal.');
+    if (kind === 'rejected') {
+      expect(message).toContain('Nothing was recorded');
+      expect(message).not.toContain('A record may already exist');
+    } else {
+      expect(message).toContain('A record may already exist');
+      expect(message).not.toContain('Nothing was recorded');
+    }
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(transport.mock.calls.map((call) => call[0])).toEqual(['/api/intake', '/api/intake']);
   });
 });

@@ -38,14 +38,15 @@ describe('SeverityRouter', () => {
     expect(pager.snapshot()).toHaveLength(1);
   });
 
-  it('keeps sev1 routing when the pager vendor is down (paging independence)', () => {
+  it('keeps sev1 escalation channels but reports degraded without an independent pager', () => {
     const { router, pager } = make();
     pager.vendorDown = true;
     const decision = router.route(incident);
     expect(decision.channels).toContain('in-app');
     expect(decision.channels).toContain('runbook');
     expect(decision.pagerDelivered).toBe(false);
-    expect(decision.pagingIndependent).toBe(true);
+    expect(decision.pagingIndependent).toBe(false);
+    expect(decision.deliveryStatus).toBe('degraded');
   });
 
   it('routes sev3 to ticket without paging', () => {

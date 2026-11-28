@@ -1,37 +1,38 @@
-// One-command local run of the synthetic staff journey. Run through `pnpm local:staff`, which
-// builds first. Safe to repeat: migrations are journaled, seeds are upserts and the bucket step
-// ignores an existing bucket. It never removes a container or a volume.
+// Explicitly admitted local synthetic staff target. No implicit install, pull or legacy target.
 import { randomBytes } from 'node:crypto';
+import process from 'node:process';
+import console from 'node:console';
+import { setTimeout, clearTimeout } from 'node:timers';
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs';
 import { connect } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadTarget, sanitizedEnvironment, verifyPins } from './local-staff/config.mjs';
+import { validateRetainedContainer } from './local-staff/resources.mjs';
+import { resumeInstance, saveInstanceSettings } from './local-staff/app-only.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const project = 'ph-sf2-d20-j005';
-const databasePort = 20130;
-const minioPort = 20131;
-const appPort = 20147;
-const signerPort = 20149;
 const tenantId = 'northwind-synthetic';
 const owner = ['-U', 'practicehub', '-d', 'practicehub'];
 const options = process.argv.slice(2);
 const withSigner = options.includes('--wrong-signer');
+// Start the app again on the retained database and object store: no Compose start, no
+// migration, no seed and no new session row. Needs an earlier fresh setup of the same target.
+const appOnly = options.includes('--app-only');
+// Explicit pilot mode: caller identity is the agent-ports claim owner, not a Factory admission.
+const pilot = options.includes('--pilot');
+let target;
+let childEnv;
+let compose;
+let project;
+let databasePort;
+let minioPort;
+let appPort;
+let signerPort;
+let deadlineAt;
 // Journey-only grants. Never a seed: `pnpm local:test` needs the canonical scaffolded state.
 const capabilityActivation = 'infra/postgres/staff-journey/capability-activation.sql';
-
-const compose = [
-  'compose',
-  '-p',
-  project,
-  '--project-directory',
-  root,
-  '-f',
-  join(root, 'compose.yaml'),
-  '-f',
-  join(root, 'compose.staff-local.yaml'),
-];
 
 function fail(message) {
   console.error(`local:staff stopped: ${message}`);
@@ -40,27 +41,59 @@ function fail(message) {
 
 function run(command, args, input) {
   return new Promise((resolveRun, reject) => {
-    const child = spawn(command, args, { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
+    if (deadlineAt && Date.now() >= deadlineAt) {
+      reject(new Error('finite launch deadline reached; retained data requires inspection'));
+      return;
+    }
+    const child = spawn(command, args, {
+      cwd: root,
+      env: childEnv,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
     let stdout = '';
     let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
+    let exceeded = false;
+    const timer = setTimeout(
+      () => {
+        exceeded = true;
+        child.kill();
+      },
+      Math.min(120000, deadlineAt ? deadlineAt - Date.now() : 120000),
+    );
+    const collect = (chunk, stream) => {
+      if (stdout.length + stderr.length + chunk.length > 1024 * 1024) {
+        exceeded = true;
+        child.kill();
+        return;
+      }
+      if (stream === 'stdout') stdout += chunk;
+      else stderr += chunk;
+    };
+    child.stdout.on('data', (chunk) => collect(chunk, 'stdout'));
+    child.stderr.on('data', (chunk) => collect(chunk, 'stderr'));
     child.on('error', reject);
-    child.on('close', (status) => resolveRun({ status, stdout, stderr }));
+    child.on('close', (status) => {
+      clearTimeout(timer);
+      resolveRun({
+        status: exceeded ? 1 : status,
+        stdout,
+        stderr: exceeded ? 'command time/output bound reached; effect requires inspection' : stderr,
+      });
+    });
     child.stdin.end(input);
   });
 }
 
 async function psql(sql, psqlArguments) {
   return run(
-    'docker',
+    target.tools.compose,
     [...compose, 'exec', '-T', 'app-postgres', 'psql', ...owner, ...psqlArguments],
     sql,
   );
 }
 
 function required(result, step) {
-  if (result.status !== 0) fail(`${step} failed.\n${result.stderr}`);
+  if (result.status !== 0) fail(`${step} failed.\n${result.stdout}\n${result.stderr}`);
   return result;
 }
 
@@ -79,6 +112,10 @@ function listening(port) {
       resolveProbe(true);
     });
     socket.once('error', () => resolveProbe(false));
+    socket.setTimeout(1000, () => {
+      socket.destroy();
+      resolveProbe(true);
+    });
   });
 }
 
@@ -254,8 +291,193 @@ if (options.length === 1 && options[0] === '--proof-control-self-test') {
   process.exit(0);
 }
 
-if (options.some((option) => option !== '--wrong-signer')) {
-  fail('the only option is --wrong-signer.');
+try {
+  const configIndex = options.indexOf('--config');
+  if (configIndex < 0 || options.filter((o) => o === '--config').length !== 1)
+    throw new Error('one --config path required');
+  const remaining = options.filter((_, i) => i !== configIndex && i !== configIndex + 1);
+  if (
+    remaining.some(
+      (o) =>
+        !['--wrong-signer', '--install', '--fetch-dependencies', '--app-only', '--pilot'].includes(
+          o,
+        ),
+    )
+  )
+    throw new Error('unknown option');
+  if (appOnly && remaining.includes('--install'))
+    throw new Error('--app-only installs and builds nothing; it cannot be combined with --install');
+  if (remaining.includes('--fetch-dependencies') && !remaining.includes('--install'))
+    throw new Error('--fetch-dependencies requires --install');
+  target = loadTarget(options[configIndex + 1], root, process.env.CODEX_THREAD_ID, { pilot });
+  deadlineAt = Date.now() + target.maxRunSeconds * 1000;
+  if (process.version !== 'v24.18.0') throw new Error('installed Node 24.18.0 required');
+  project = target.project;
+  ({ db: databasePort, sim: minioPort, web: appPort, signer: signerPort } = target.ports);
+  childEnv = sanitizedEnvironment(target, process.execPath);
+  // All approved bytes are checked before build/install/Compose/SQL effects.
+  verifyPins(root, target.sourcePins, [
+    'compose.yaml',
+    'compose.staff-local.yaml',
+    'pnpm-lock.yaml',
+    'package.json',
+  ]);
+  const sqlRoots = readdirSync(join(root, 'modules'), { withFileTypes: true })
+    .filter(
+      (entry) => entry.isDirectory() && existsSync(join(root, 'modules', entry.name, 'migrations')),
+    )
+    .map((entry) => `modules/${entry.name}/migrations`);
+  const sqlInputs = [...sqlRoots, 'infra/postgres'].flatMap((base) =>
+    readdirSync(join(root, base), { recursive: true })
+      .filter((p) => p.endsWith('.sql'))
+      .map((p) => `${base}/${p.replaceAll('\\', '/')}`),
+  );
+  verifyPins(root, target.sourcePins, sqlInputs);
+  console.log(`Validated explicit synthetic target ${project}; owner ${target.ownerId}.`);
+  if (pilot)
+    console.log(
+      `PILOT MODE: caller identity is the agent-ports claim owner ${target.claim.owner.callsign}; no Factory admission was read. All other checks ran.`,
+    );
+} catch (error) {
+  fail(error.message);
+}
+
+// Read-only checks precede even task-owned configuration writes and builds.
+required(
+  await run(target.tools.python, [target.tools.portsScript, 'check', `ph/${target.instance}`]),
+  'live agent-ports check',
+);
+const version = required(
+  await run(process.execPath, [target.tools.pnpm, '--version']),
+  'installed pnpm',
+);
+if (version.stdout.trim() !== '11.9.0') fail('installed pnpm 11.9.0 required');
+
+// Only a dedicated empty/sanitized Docker config is consumed, never inherited credentials.
+mkdirSync(join(target.runtimeDir, 'docker'), { recursive: true });
+for (const [name, content] of [
+  ['docker/config.json', '{}'],
+  ['npmrc', 'manage-package-manager-versions=false\nengine-strict=true\n'],
+  ['npmrc-global', ''],
+  ['compose.env', ''],
+]) {
+  const path = join(target.runtimeDir, name);
+  if (existsSync(path) && readFileSync(path, 'utf8') !== content)
+    fail(`non-sanitized task config: ${name}`);
+  writeFileSync(path, content, { flag: 'w' });
+}
+compose = [
+  '--env-file',
+  join(target.runtimeDir, 'compose.env'),
+  '-p',
+  project,
+  '--project-directory',
+  root,
+  '-f',
+  join(root, 'compose.yaml'),
+  '-f',
+  join(root, 'compose.staff-local.yaml'),
+];
+const desired = JSON.parse(
+  required(
+    await run(target.tools.compose, [...compose, 'config', '--format', 'json']),
+    'resolved Compose configuration',
+  ).stdout,
+);
+const images = {};
+for (const service of ['app-postgres', 'minio']) {
+  images[service] = JSON.parse(
+    required(
+      await run(target.tools.docker, ['image', 'inspect', desired.services[service].image]),
+      `installed pinned ${service} image (explicit dependency setup required; no automatic pull)`,
+    ).stdout,
+  )[0];
+}
+
+// Inspect exact names, including stopped resources. An owned restart is allowed; foreign labels refuse.
+const labelsMatch = (labels) =>
+  labels?.['agentports.project'] === 'ph' &&
+  labels?.['agentports.instance'] === target.instance &&
+  labels?.['agentports.owner'] === target.ownerId;
+async function validateRetainedResources(requirePresent = false) {
+  for (const [kind, names] of [
+    ['container', [`${project}-db`, `${project}-sim`]],
+    ['volume', [`${project}_app-postgres-data`, `${project}_minio-data`]],
+    ['network', [`${project}_default`]],
+  ]) {
+    const actual = required(
+      await run(
+        target.tools.docker,
+        kind === 'container'
+          ? ['ps', '-a', '--format', '{{.Names}}']
+          : [kind, 'ls', '--format', '{{.Name}}'],
+      ),
+      `${kind} inventory`,
+    ).stdout;
+    if (requirePresent && names.some((name) => !actual.split(/\r?\n/).includes(name)))
+      fail(`expected owned ${kind} missing after startup`);
+    for (const name of names.filter((n) => actual.split(/\r?\n/).includes(n))) {
+      const item = JSON.parse(
+        required(await run(target.tools.docker, [kind, 'inspect', name]), `${kind} inspect`).stdout,
+      )[0];
+      if (!labelsMatch(kind === 'container' ? item.Config.Labels : item.Labels))
+        fail(`foreign ${kind}: ${name}`);
+      if (kind === 'volume' && (item.Driver !== 'local' || Object.keys(item.Options ?? {}).length))
+        fail(`retained volume driver/options drift: ${name}`);
+      if (
+        kind === 'network' &&
+        (item.Driver !== 'bridge' ||
+          item.Internal ||
+          item.IPAM.Config.length !== 1 ||
+          item.IPAM.Config[0].Subnet !== target.subnet ||
+          item.IPAM.Config[0].Gateway !== target.gateway)
+      )
+        fail(`retained network topology drift: ${name}`);
+      if (kind === 'container') {
+        const service = name.endsWith('-db') ? 'app-postgres' : 'minio';
+        validateRetainedContainer(item, desired.services[service], images[service], target);
+      }
+    }
+  }
+}
+// App-only starts nothing, so every retained resource must already be there.
+await validateRetainedResources(appOnly);
+
+const networks = required(
+  await run(target.tools.docker, ['network', 'ls', '-q']),
+  'network inventory',
+)
+  .stdout.trim()
+  .split(/\s+/)
+  .filter(Boolean);
+if (networks.length) {
+  const items = JSON.parse(
+    required(await run(target.tools.docker, ['network', 'inspect', ...networks]), 'IPAM inspection')
+      .stdout,
+  );
+  const ipv4 = (ip) => ip.split('.').reduce((n, octet) => n * 256 + Number(octet), 0);
+  const range = (cidr) => {
+    const [ip, bits] = cidr.split('/');
+    const size = 2 ** (32 - Number(bits));
+    const start = Math.floor(ipv4(ip) / size) * size;
+    return [start, start + size - 1];
+  };
+  const [start, end] = range(target.subnet);
+  for (const item of items)
+    for (const cfg of item.IPAM.Config ?? []) {
+      if (!cfg.Subnet || cfg.Subnet.includes(':')) continue;
+      const [otherStart, otherEnd] = range(cfg.Subnet);
+      if (
+        start <= otherEnd &&
+        otherStart <= end &&
+        !(
+          item.Name === `${project}_default` &&
+          labelsMatch(item.Labels) &&
+          cfg.Subnet === target.subnet
+        )
+      )
+        fail(`subnet overlaps existing network ${item.Name}`);
+    }
 }
 
 async function loadTools() {
@@ -272,18 +494,57 @@ async function loadTools() {
   }
 }
 
-const { seedPaths, activePsqlSql, discoverMigrations, psqlArguments, runMigrationsAsync } =
-  await loadTools();
+let seedPaths, psqlArguments, runMigrationsAsync, migrations, seeds, activation;
+let sessionId;
+if (appOnly) {
+  try {
+    sessionId = await resumeInstance({ target, tenantId, wrongSigner: withSigner, compose, run });
+  } catch (error) {
+    fail(error.message);
+  }
+  console.log(
+    `App-only restart on retained ${project}: no Compose start, migration, seed or session insert; reusing session ${sessionId}.`,
+  );
+} else {
+  if (options.includes('--install')) {
+    required(
+      await run(process.execPath, [
+        target.tools.pnpm,
+        'install',
+        '--frozen-lockfile',
+        '--ignore-scripts',
+        ...(options.includes('--fetch-dependencies') ? [] : ['--offline']),
+        '--store-dir',
+        join(target.runtimeDir, 'pnpm-store'),
+      ]),
+      'explicit dependency bootstrap',
+    );
+  }
+  for (const args of [
+    ['--filter', '@practicehub/web', 'run', 'build'],
+    ['--filter', '@practicehub/web', 'run', 'build:server'],
+    ['--filter', '@practicehub/local-tools', 'run', 'build'],
+  ]) {
+    const result = required(
+      await run(process.execPath, [target.tools.pnpm, ...args]),
+      'staff build',
+    );
+    console.log(result.stdout);
+  }
 
-// Validate the whole batch before any effect, as the local CLI does.
-const migrations = discoverMigrations(root);
-for (const migration of migrations) activePsqlSql(migration.bytes.toString('utf8'));
-const seeds = seedPaths.map((path) => ({ path, sql: readFileSync(join(root, path)) }));
-for (const seed of seeds) activePsqlSql(seed.sql.toString('utf8'));
-const activation = readFileSync(join(root, capabilityActivation));
-activePsqlSql(activation.toString('utf8'));
+  const tools = await loadTools();
+  ({ seedPaths, psqlArguments, runMigrationsAsync } = tools);
 
-const sessionId = `nsn-staff-journey-${randomBytes(6).toString('hex')}`;
+  // Validate the whole batch before any effect, as the local CLI does.
+  migrations = tools.discoverMigrations(root);
+  for (const migration of migrations) tools.activePsqlSql(migration.bytes.toString('utf8'));
+  seeds = seedPaths.map((path) => ({ path, sql: readFileSync(join(root, path)) }));
+  for (const seed of seeds) tools.activePsqlSql(seed.sql.toString('utf8'));
+  activation = readFileSync(join(root, capabilityActivation));
+  tools.activePsqlSql(activation.toString('utf8'));
+  verifyPins(root, target.sourcePins, [...seedPaths, capabilityActivation]);
+  sessionId = `nsn-staff-journey-${randomBytes(6).toString('hex')}`;
+}
 const webRoot = join(root, 'apps/web/dist');
 const serverEntry = join(root, 'apps/server/dist/staff-main.js');
 const config = {
@@ -330,92 +591,126 @@ for (const { port } of instances) {
   if (await listening(port)) fail(`port ${port} is in use. Stop the running app first.`);
 }
 
-console.log(`Starting PostgreSQL and MinIO (compose project ${project})...`);
-// An existing journey container is never recreated, so a compose edit does not reach it.
-required(
-  await run('docker', [
-    ...compose,
-    'up',
-    '--detach',
-    '--pull',
-    'never',
-    '--no-build',
-    '--wait',
-    '--no-recreate',
-    'app-postgres',
-    'minio',
-  ]),
-  'compose up',
-);
+if (!appOnly) {
+  console.log(`Starting PostgreSQL and MinIO (compose project ${project})...`);
+  verifyPins(root, target.sourcePins, [...seedPaths, capabilityActivation]);
+  // An existing journey container is never recreated, so a compose edit does not reach it.
+  required(
+    await run(target.tools.compose, [
+      ...compose,
+      'up',
+      '--detach',
+      '--pull',
+      'never',
+      '--no-build',
+      '--wait',
+      '--wait-timeout',
+      '90',
+      '--no-recreate',
+      'app-postgres',
+      'minio',
+    ]),
+    'compose up',
+  );
+  await validateRetainedResources(true);
 
-console.log(`Applying ${migrations.length} migrations...`);
-const report = await runMigrationsAsync(migrations, (sql) => psql(sql, psqlArguments));
-console.log(`Migrations: ${report.applied} applied, ${report.skipped} already applied.`);
+  console.log(`Applying ${migrations.length} migrations...`);
+  const report = await runMigrationsAsync(migrations, (sql) => psql(sql, psqlArguments));
+  console.log(`Migrations: ${report.applied} applied, ${report.skipped} already applied.`);
 
-// Activation events skip on conflict, so a database holding the earlier package-labelled rows
-// could never be corrected by a repeat. Stop rather than leave them in the log.
-const earlier = required(
-  await psql(
-    `SELECT count(*) FROM platform_core.capability_event
+  // Activation events skip on conflict, so a database holding the earlier package-labelled rows
+  // could never be corrected by a repeat. Stop rather than leave them in the log.
+  const earlier = required(
+    await psql(
+      `SELECT count(*) FROM platform_core.capability_event
       WHERE event_id IN ('synthetic-cap-evt-0032', 'synthetic-cap-evt-0033')
         AND evidence_refs::text ~ 'wp-0';`,
-    psqlArguments,
-  ),
-  'activation history check',
-);
-if (earlier.stdout.trim() !== '0') {
-  fail(`this database holds an earlier capability activation. Use a new volume for ${project}.`);
-}
+      psqlArguments,
+    ),
+    'activation history check',
+  );
+  if (earlier.stdout.trim() !== '0') {
+    fail(`this database holds an earlier capability activation. Use a new volume for ${project}.`);
+  }
 
-console.log(`Applying ${seeds.length} synthetic seed files...`);
-for (const seed of seeds) required(await psql(seed.sql, psqlArguments), seed.path);
+  console.log(`Applying ${seeds.length} synthetic seed files...`);
+  for (const seed of seeds) required(await psql(seed.sql, psqlArguments), seed.path);
 
-// On every run: re-seeding resets these grants, and this file restores them.
-console.log('Applying the journey capability activation...');
-required(await psql(activation, psqlArguments), capabilityActivation);
+  // On every run: re-seeding resets these grants, and this file restores them.
+  console.log('Applying the journey capability activation...');
+  required(await psql(activation, psqlArguments), capabilityActivation);
 
-required(
-  await run('docker', [
-    ...compose,
-    'exec',
-    '-T',
-    'minio',
-    'sh',
-    '-c',
-    'mc alias set journey http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc mb --ignore-existing journey/documents',
-  ]),
-  'bucket setup',
-);
+  required(
+    await run(target.tools.compose, [
+      ...compose,
+      'exec',
+      '-T',
+      'minio',
+      'sh',
+      '-c',
+      'mc alias set journey http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc mb --ignore-existing journey/documents',
+    ]),
+    'bucket setup',
+  );
 
-// Written with the host clock: the server compares against it, and a database clock running
-// ahead would make a fresh session look like it comes from the future.
-const startedAt = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
-required(
-  await psql(
-    `INSERT INTO identity.auth_session
+  // Written with the host clock: the server compares against it, and a database clock running
+  // ahead would make a fresh session look like it comes from the future.
+  const startedAt = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
+  required(
+    await psql(
+      `INSERT INTO identity.auth_session
        (tenant_id, session_id, person_id, principal, staff_account_id, device_id,
         assurance, status, created_at, last_activity_at, step_up_at, revoked_reason, synthetic)
      VALUES ('${tenantId}', '${sessionId}', 'np-morgan-lee', 'staff', 'nsa-morgan-lee',
              'nde-morgan-workstation', 'aal2', 'active', '${startedAt}', '${startedAt}',
              NULL, NULL, true);`,
-    psqlArguments,
-  ),
-  'synthetic session',
-);
+      psqlArguments,
+    ),
+    'synthetic session',
+  );
+  saveInstanceSettings(target, { sessionId, wrongSigner: withSigner });
+}
 
 console.log(`PostgreSQL and MinIO keep running. To stop them: docker compose -p ${project} stop`);
 const servers = instances.map((instance) => {
   const server = spawn(process.execPath, [serverEntry], {
     cwd: root,
-    stdio: ['pipe', 'inherit', 'inherit'],
+    env: childEnv,
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
   trackOwnedServer(server);
+  let outputBytes = 0;
+  for (const [stream, destination] of [
+    [server.stdout, process.stdout],
+    [server.stderr, process.stderr],
+  ]) {
+    stream.on('data', (chunk) => {
+      outputBytes += chunk.length;
+      if (outputBytes <= 1024 * 1024) destination.write(chunk);
+      else if (!stopping) {
+        console.error('Owned server output bound reached; stopping retained app handles.');
+        stop().then(
+          () => process.exit(1),
+          () => console.error('Owned descendant custody unknown after output bound.'),
+        );
+      }
+    });
+  }
   server.stdin.end(JSON.stringify(instance));
   return server;
 });
 
 // Every server now has a retained handle and observed-close tracker.
 bootstrapComplete = true;
+setTimeout(
+  () => {
+    stop().then(
+      () => process.exit(0),
+      () => console.error('Owned descendant custody unknown after finite runtime.'),
+    );
+  },
+  Math.max(1, deadlineAt - Date.now()),
+);
 process.once('SIGINT', () => {
   stop().then(
     () => process.exit(0),

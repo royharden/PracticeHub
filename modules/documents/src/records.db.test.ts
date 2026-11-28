@@ -45,6 +45,7 @@ const provisioningFiles = [
   'modules/platform-core/migrations/0001-tenancy.sql',
   'modules/documents/migrations/0015-documents.sql',
   'modules/documents/migrations/0016-documents-records.sql',
+  'modules/documents/migrations/0075-documents-esign-request-id.sql',
   'infra/postgres/init/002-seed.sql',
   'infra/postgres/seed/003-tenancy-seed.sql',
   'infra/postgres/seed/017-documents-seed.sql',

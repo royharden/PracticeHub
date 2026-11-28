@@ -80,3 +80,32 @@ describe('018-documents-records-seed.sql drift gate', () => {
     ).toBe(1);
   });
 });
+
+describe('0075 signature request identity seed mapping', () => {
+  const quoted = (value: string | undefined): string => `'${(value ?? '').replaceAll("'", "''")}'`;
+  const rowFor = (sql: string, versionEventId: string): string | undefined =>
+    sql.split('\n').find((line) => line.includes(`'${versionEventId}'`));
+
+  it('renders the request id in its column position, and NULL there for unsigned versions', () => {
+    // what_bug_this_catches: a request id dropped, swapped with the evidence ref or moved, or unsigned rows short by one value.
+    const sql = renderDocumentsRecordsSeedSection(syntheticDocumentsRecordsSeedV1);
+    expect(sql).toContain('esign_evidence_ref, esign_request_id, actor_ref');
+    const { versions } = syntheticDocumentsRecordsSeedV1;
+    const signed = versions.filter((version) => version.kind === 'esign-execution');
+    expect(signed.length).toBeGreaterThan(0);
+    for (const version of signed) {
+      if (version.signature === undefined) throw new Error('missing signature fixture');
+      const { evidenceRef, requestId } = version.signature;
+      expect(rowFor(sql, version.versionEventId)).toContain(
+        `${quoted(evidenceRef)}, ${quoted(requestId)}, ${quoted(version.actorRef)}`,
+      );
+    }
+    const unsigned = versions.filter((version) => version.kind !== 'esign-execution');
+    expect(unsigned.length).toBeGreaterThan(0);
+    for (const version of unsigned) {
+      expect(rowFor(sql, version.versionEventId)).toContain(
+        `NULL, NULL, NULL, NULL, NULL, NULL, ${quoted(version.actorRef)}`,
+      );
+    }
+  });
+});

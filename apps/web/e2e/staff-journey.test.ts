@@ -35,6 +35,20 @@ async function connect(page: Page, origin: string) {
   await expect(page.getByRole('status')).toContainText('session connected');
 }
 
+async function connectWithIdentity(page: Page, origin: string) {
+  const [sessionResponse] = await Promise.all([
+    page.waitForResponse('**/api/session'),
+    connect(page, origin),
+  ]);
+  const {
+    status: { tenantId, actorRef },
+  } = (await sessionResponse.json()) as { status: { tenantId: string; actorRef: string } };
+  expect(tenantId).toEqual(expect.any(String));
+  expect(actorRef).toEqual(expect.any(String));
+
+  return { tenantId, actorRef };
+}
+
 function queueRows(page: Page) {
   return page.getByRole('region', { name: '3. Work queue' }).getByRole('listitem');
 }
@@ -102,29 +116,93 @@ async function auditIds(page: Page) {
 
 test('served synthetic staff intake, filing, signing and authoritative readback', async ({
   page,
-}) => {
-  await connect(page, target);
+}, testInfo) => {
+  const { tenantId, actorRef } = await connectWithIdentity(page, target);
   await page.getByRole('checkbox', { name: 'Collection consent recorded' }).check();
   const submission = page.waitForResponse('**/api/intake');
   await page.getByRole('button', { name: 'Submit intake', exact: true }).click();
-  const { documentId, workItemRef } = (await (await submission).json()) as {
+  const { documentId, intakeRef, workItemRef } = (await (await submission).json()) as {
+    intakeRef: string;
     documentId: string;
     workItemRef: string;
   };
   await expect(page.getByRole('status')).toContainText('Intake submitted');
   await expect(page.getByRole('region', { name: '3. Work queue' })).toContainText(workItemRef);
+  expect(intakeRef).toEqual(expect.any(String));
+  const fileResponse = page.waitForResponse('**/api/file');
   await page.getByRole('button', { name: 'File document', exact: true }).click();
+  const filed = await (await fileResponse).json();
+  expect(filed).toMatchObject({ documentId, status: 'filed' });
   await expect(page.getByRole('status')).toContainText('filing confirmed');
+  const signResponse = page.waitForResponse('**/api/sign');
   await page.getByRole('button', { name: 'Request simulated signature', exact: true }).click();
+  const signed = (await (await signResponse).json()) as { version: number };
+  expect(signed).toMatchObject({
+    documentId,
+    status: 'signed',
+    signatureMode: 'synthetic-simulator',
+  });
+  expect(signed.version).toBeGreaterThan(filed.version);
   await expect(page.getByRole('status')).toContainText('signing confirmed');
-  await refreshed(page);
+  const [queueResponse, auditResponse] = await Promise.all([
+    page.waitForResponse('**/api/queue'),
+    page.waitForResponse('**/api/audit'),
+    refreshed(page),
+  ]);
   await expect(page.getByRole('region', { name: '2. Review and sign' })).toContainText(
-    `Document ${documentId} · signed`,
+    `Document ${documentId} · signed · Version ${signed.version} ·`,
   );
-  // Tied to this document, so rows left on a reused volume cannot satisfy it.
-  expect(await auditIds(page)).toEqual(
-    expect.arrayContaining([`${documentId}-filed`, `${documentId}-signed`]),
+  const queue = (await queueResponse.json()) as {
+    item: { workItemId: string; status: string };
+    slaState: string;
+  }[];
+  const item = queue.find((row) => row.item.workItemId === workItemRef);
+  if (!item) throw new Error('The refreshed queue is missing this intake work item.');
+  await expect(
+    page
+      .getByRole('region', { name: '3. Work queue' })
+      .getByText(`${workItemRef} · ${item.item.status} · ${item.slaState}`, { exact: true }),
+  ).toHaveCount(1);
+  const audit = (await auditResponse.json()) as {
+    auditId: string;
+    action: string;
+    decision: string | null;
+    subjectRef: string | null;
+  }[];
+  const signedAuditId = `${documentId}-signed`;
+  expect(audit).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ auditId: `${documentId}-filed`, action: 'document-filed' }),
+      expect.objectContaining({
+        auditId: signedAuditId,
+        action: 'capability-check',
+        decision: 'allow',
+      }),
+    ]),
   );
+  // The page omits audit IDs and several rows may have identical wording. Compare the
+  // whole ordered projection, including duplicates, after matching the served IDs.
+  await expect(
+    page.getByRole('region', { name: 'Audit readback' }).getByRole('listitem'),
+  ).toHaveText(
+    audit.map(
+      (row) =>
+        `${row.action} · ${row.decision ?? 'Recorded'} · ${row.subjectRef ?? 'Staff session'}`,
+    ),
+  );
+  await testInfo.attach('normal-signed-intake', {
+    contentType: 'application/json',
+    body: JSON.stringify({
+      origin: target,
+      tenantId,
+      actorRef,
+      intakeRef,
+      documentId,
+      workItemRef,
+      signedVersion: signed.version,
+      signedAuditId,
+    }),
+  });
 });
 
 test('declined collection consent does not become a filed or signed document', async ({ page }) => {
@@ -271,28 +349,77 @@ test('signing as a different verified person is refused and leaves the document 
   expect(await auditIds(page)).not.toContain(`${request.documentId}-signed`);
 });
 
-// Intake runs on portal.intake, so the refusal comes at filing, and it reaches the page as the
-// safeguards refusal. The deny row carries no subject, so only the count rise links it to this
-// document.
+// The deny row has no document subject. Run this case on the serialized grants-reset target.
 test('capability refused at filing leaves the document unfiled and audits the denial', async ({
   page,
-}) => {
+}, testInfo) => {
   test.skip(!grantsReset, 'NOT RUN: needs PH_STAFF_JOURNEY_GRANTS_RESET=1 after seed 005');
-  await connect(page, target);
+  const { tenantId, actorRef } = await connectWithIdentity(page, target);
+
   await page.getByRole('checkbox', { name: 'Collection consent recorded' }).check();
-  await page.getByRole('button', { name: 'Submit intake', exact: true }).click();
+  const [submission] = await Promise.all([
+    page.waitForResponse('**/api/intake'),
+    page.getByRole('button', { name: 'Submit intake', exact: true }).click(),
+  ]);
+  const { documentId, intakeRef, workItemRef } = await submission.json();
+  expect(intakeRef).toEqual(expect.any(String));
+  expect(workItemRef).toEqual(expect.any(String));
   await expect(page.getByRole('status')).toContainText('Intake submitted');
   await refreshed(page);
-  const deniedBefore = await denyRows(page).count();
-  const queuedBefore = await queueRows(page).count();
-  await page.getByRole('button', { name: 'File document', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText(refusedBySafeguards.body.error.message);
-  await refreshed(page);
   const review = page.getByRole('region', { name: '2. Review and sign' });
-  await expect(review).toContainText('· quarantined ·');
+  const summary = /Document (\S+) · quarantined · Version (\d+) ·/.exec(await review.innerText());
+  if (!summary || summary[1] !== documentId)
+    throw new Error('Expected this intake’s quarantined document.');
+  const deniedBefore = await denyRows(page).count();
+  const priorAuditIds = new Set(await auditIds(page));
+  const queuedBefore = await queueRows(page).count();
+  const [filing] = await Promise.all([
+    page.waitForResponse('**/api/file'),
+    page.getByRole('button', { name: 'File document', exact: true }).click(),
+  ]);
+  expect(filing.request().postDataJSON()).toMatchObject({ documentId });
+  expect({ status: filing.status(), body: await filing.json() }).toEqual(refusedBySafeguards);
+  await expect(page.getByRole('alert')).toContainText(refusedBySafeguards.body.error.message);
+  const [auditResponse] = await Promise.all([
+    page.waitForResponse('**/api/audit'),
+    refreshed(page),
+  ]);
+  await expect(review).toContainText(summary[0]);
   await expect(review).not.toContainText('· filed ·');
   await expect(denyRows(page)).toHaveCount(deniedBefore + 1);
   await expect(queueRows(page)).toHaveCount(queuedBefore);
+  await expect(queueRows(page).filter({ hasText: workItemRef })).toHaveCount(1);
+
+  const rows = (await auditResponse.json()) as {
+    auditId: string;
+    decision: string | null;
+    action: string;
+  }[];
+  const added = rows.filter((row) => !priorAuditIds.has(row.auditId));
+  const [denial] = added;
+  if (added.length !== 1 || !denial)
+    throw new Error(`Expected one new audit row after refused filing, got ${added.length}.`);
+  expect(denial).toMatchObject({
+    action: 'capability-check',
+    decision: 'deny',
+    auditId: expect.stringMatching(/^deny-.+/),
+  });
+  await testInfo.attach('capability-filing-refusal', {
+    contentType: 'application/json',
+    body: JSON.stringify({
+      tenantId,
+      actorRef,
+      intakeRef,
+      documentId,
+      workItemRef,
+      origin: target,
+      configuration: 'seed-005',
+      operation: 'file',
+      priorStatus: 'quarantined',
+      version: Number(summary[2]),
+      denialAuditId: denial.auditId,
+    }),
+  });
 });
 
 // Keep last: this uses up the only served session, and an expired one cannot be revived.
