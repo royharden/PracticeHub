@@ -1,8 +1,17 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { isActivationAdminEnrollment } from './activation-admin-enrollment.js';
 import { createActivationAdminHandler } from './activation-admin-host.js';
-import { adminSnapshotPath, adminTransitionPath } from './activation-console-synthetic-http.js';
+import {
+  adminConsolePath,
+  adminCsrfPlaceholder,
+  adminSnapshotPath,
+  adminTransitionPath,
+} from './activation-console-synthetic-http.js';
 import { parseStaffMainConfig } from './staff-main.js';
 
 const origin = 'http://127.0.0.1:20189';
@@ -118,13 +127,22 @@ describe('activation administrator enrollment', () => {
 });
 
 describe('activation administrator handler over the pool', () => {
-  function setup() {
+  function setup(page?: string) {
+    // An empty folder stands for a web app that was not built; with a page it holds only that file.
+    const webRoot = mkdtempSync(join(tmpdir(), 'ph-admin-page-'));
+    if (page !== undefined) writeFileSync(join(webRoot, 'activation-admin.html'), page);
     const pool = {
       connect: vi.fn(async () => {
         throw new Error('synthetic pool outage');
       }),
     };
-    const handle = createActivationAdminHandler({ origin, staffSessionId, enrollment, pool });
+    const handle = createActivationAdminHandler({
+      origin,
+      staffSessionId,
+      enrollment,
+      pool,
+      webRoot,
+    });
     const snapshot = (cookie?: string) =>
       handle(new Request(origin + adminSnapshotPath, cookie ? { headers: { cookie } } : {}));
     return { pool, handle, snapshot };
@@ -172,6 +190,35 @@ describe('activation administrator handler over the pool', () => {
     expect(pool.connect).not.toHaveBeenCalled();
   });
 
+  it('serves the built matrix page from the web root with the CSRF value, without a connection', async () => {
+    const { pool, handle } = setup('<html><head>' + adminCsrfPlaceholder + '</head></html>');
+    const response = await handle(
+      new Request(origin + adminConsolePath, {
+        headers: { cookie: 'ph_activation_admin=' + enrollment.cookie },
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(
+      '<html><head><meta name="ph-activation-admin-csrf" content="' +
+        enrollment.csrf +
+        '" /></head></html>',
+    );
+    expect(pool.connect).not.toHaveBeenCalled();
+  });
+
+  // what_bug_this_catches: a missing or tampered page answered with a page that has no CSRF slot.
+  it('reports the page as unavailable when it is not built or has no single CSRF slot', async () => {
+    for (const page of [undefined, '<html></html>', adminCsrfPlaceholder + adminCsrfPlaceholder]) {
+      const { handle } = setup(page);
+      const response = await handle(
+        new Request(origin + adminConsolePath, {
+          headers: { cookie: 'ph_activation_admin=' + enrollment.cookie },
+        }),
+      );
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: 'console-page-unavailable' });
+    }
+  });
   it('refuses to build a handler from an enrollment that reuses the staff session', () => {
     expect(() =>
       createActivationAdminHandler({
@@ -179,6 +226,7 @@ describe('activation administrator handler over the pool', () => {
         staffSessionId: enrollment.admin.sessionId,
         enrollment,
         pool: { connect: vi.fn() },
+        webRoot: 'unused',
       }),
     ).toThrow('Invalid activation administrator enrollment');
   });

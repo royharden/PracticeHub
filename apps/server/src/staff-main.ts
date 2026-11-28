@@ -204,6 +204,7 @@ export async function startStaffJourney(
         staffSessionId: config.sessionId,
         enrollment: config.activationAdmin,
         pool,
+        webRoot: config.webRoot,
       })
     : undefined;
   return startBoundLocalStaffApplication(

@@ -5,6 +5,10 @@ import type { createSyntheticActivationHost } from './activation-console-synthet
 
 export const adminSnapshotPath = '/api/activation-admin/snapshot';
 export const adminTransitionPath = '/api/activation-admin/transition';
+/** The administrator's matrix page. Same cookie as the two data paths; it carries the CSRF value. */
+export const adminConsolePath = '/api/activation-admin/console';
+/** Placeholder in the built page that the handler replaces with the CSRF value. */
+export const adminCsrfPlaceholder = '<meta name="ph-activation-admin-csrf" content="" />';
 
 interface AdminHttpOptions {
   readonly origin: string;
@@ -13,6 +17,8 @@ interface AdminHttpOptions {
   readonly adminCookie: string;
   readonly adminCsrf: string;
   readonly port: ReturnType<typeof createSyntheticActivationHost>['console'];
+  /** Built matrix page (HTML text), or null when it is not built. Absent: the page path is 404. */
+  readonly consolePage?: () => Promise<string | null>;
 }
 
 function json(status: number, value: unknown) {
@@ -85,6 +91,7 @@ export function createSyntheticActivationHttp({
   adminCookie,
   adminCsrf,
   port,
+  consolePage,
 }: AdminHttpOptions) {
   const local = new URL(origin);
   if (
@@ -109,8 +116,9 @@ export function createSyntheticActivationHttp({
     )
       return json(403, { error: 'origin-refused' });
     const transition = url.pathname === adminTransitionPath;
+    const page = consolePage !== undefined && url.pathname === adminConsolePath;
     if (
-      (!transition && url.pathname !== adminSnapshotPath) ||
+      (!transition && !page && url.pathname !== adminSnapshotPath) ||
       request.url !== origin + url.pathname
     )
       return json(404, { error: 'unknown-route' });
@@ -124,6 +132,31 @@ export function createSyntheticActivationHttp({
       .filter((c) => c.startsWith(prefix));
     if (cookies.length !== 1 || !matches(cookies[0]?.slice(prefix.length) ?? '', adminCookie))
       return json(401, { error: 'admin-session-required' });
+    if (page) {
+      // Only the enrolled administrator's browser gets this far, so the page may carry the CSRF
+      // value. Scripts load from this origin only; nothing may frame or cache it. Inline styles are
+      // allowed because the console view renders its own <style> element; inline script is not.
+      const html = await consolePage().catch(() => null);
+      if (html === null || html.split(adminCsrfPlaceholder).length !== 2)
+        return json(503, { error: 'console-page-unavailable' });
+      return new Response(
+        html.replace(
+          adminCsrfPlaceholder,
+          '<meta name="ph-activation-admin-csrf" content="' + adminCsrf + '" />',
+        ),
+        {
+          status: 200,
+          headers: {
+            'content-type': 'text/html; charset=utf-8',
+            'cache-control': 'no-store',
+            'x-content-type-options': 'nosniff',
+            'referrer-policy': 'no-referrer',
+            'content-security-policy':
+              "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+          },
+        },
+      );
+    }
     if (transition) {
       if (!matches(request.headers.get('x-activation-admin-csrf') ?? '', adminCsrf))
         return json(403, { error: 'csrf-refused' });

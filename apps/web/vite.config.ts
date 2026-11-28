@@ -46,5 +46,14 @@ export default defineConfig(({ mode }) => ({
       : {
           outDir: 'dist',
           emptyOutDir: false,
+          // Two pages: the staff workspace and the activation administrator's matrix.
+          rolldownOptions: {
+            input: {
+              index: fileURLToPath(new URL('./index.html', import.meta.url)),
+              'activation-admin': fileURLToPath(
+                new URL('./activation-admin.html', import.meta.url),
+              ),
+            },
+          },
         },
 }));

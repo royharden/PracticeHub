@@ -2,7 +2,11 @@ import { createServer, type Server } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 
-import { adminSnapshotPath, adminTransitionPath } from './activation-console-synthetic-http.js';
+import {
+  adminConsolePath,
+  adminSnapshotPath,
+  adminTransitionPath,
+} from './activation-console-synthetic-http.js';
 import { createStaffHttp } from './http.js';
 import type { NativeStaffJourneyOptions, StaffJourneyService } from './staff-journey.js';
 import type { SyntheticMinioOptions } from '../../../adapters/minio/src/blob-store.js';
@@ -103,7 +107,7 @@ export function startLocalStaffApplication(
         return;
       }
       // Admin and ordinary staff never share a handler: the raw target picks one, and only the
-      // two exact admin paths reach the admin handler. Anything else in that namespace, or any
+      // three exact admin paths reach the admin handler. Anything else in that namespace, or any
       // admin path when no administrator was enrolled, is refused before either handler runs.
       const pathname = new URL(origin + target).pathname;
       const adminNamespace = '/api/activation-admin';
@@ -120,7 +124,10 @@ export function startLocalStaffApplication(
           : handle;
       if (
         !handleRequest ||
-        (admin && target !== adminSnapshotPath && target !== adminTransitionPath)
+        (admin &&
+          target !== adminSnapshotPath &&
+          target !== adminTransitionPath &&
+          target !== adminConsolePath)
       ) {
         outgoing.writeHead(404, { 'cache-control': 'no-store' });
         outgoing.end('Not found');

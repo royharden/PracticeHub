@@ -8,6 +8,8 @@ vi.mock('node:http', async (importOriginal) => ({
 }));
 
 import {
+  adminConsolePath,
+  adminCsrfPlaceholder,
   adminSnapshotPath,
   adminTransitionPath,
   createSyntheticActivationHttp,
@@ -21,6 +23,8 @@ const port = 20998;
 const origin = `http://127.0.0.1:${port}`;
 const adminCookie = 'a'.repeat(64);
 const adminCsrf = 'b'.repeat(64);
+const pageTemplate =
+  '<!doctype html><html lang="en"><head>' + adminCsrfPlaceholder + '</head></html>';
 const dto = JSON.stringify({
   tenantId: 'northwind-synthetic',
   moduleId: 'documents.intake',
@@ -65,6 +69,7 @@ function fixture(enrolled = true) {
             adminCookie,
             adminCsrf,
             port: host,
+            consolePage: async () => pageTemplate,
           }),
         }
       : {}),
@@ -176,7 +181,7 @@ it('the administrator enrollment does not open ordinary staff routes', async () 
   expect(hostCalls()).toBe(0);
 });
 
-it('only the two exact admin paths reach the admin handler', async () => {
+it('only the exact admin paths reach the admin handler', async () => {
   const { send, service, host, hostCalls } = fixture();
   for (const target of [
     '/api/activation-admin',
@@ -186,6 +191,9 @@ it('only the two exact admin paths reach the admin handler', async () => {
     '/api/ignored/../activation-admin/snapshot',
     `${adminSnapshotPath}?copy=1`,
     `${adminTransitionPath}/`,
+    `${adminConsolePath}/`,
+    `${adminConsolePath}?copy=1`,
+    `${adminConsolePath}.html`,
   ]) {
     expect((await send(target, { headers: adminHeaders })).status).toBe(404);
   }
@@ -228,9 +236,44 @@ it('refuses every admin path when no administrator was enrolled', async () => {
     { origin, cookie: `ph_staff=${staff.cookie}`, 'x-staff-csrf': staff.csrf },
   ]) {
     expect((await send(adminSnapshotPath, { headers })).status).toBe(404);
+    expect((await send(adminConsolePath, { headers })).status).toBe(404);
     expect((await send(adminTransitionPath, { method: 'POST', headers, body: dto })).status).toBe(
       404,
     );
   }
+  expect(service.status.mock.calls.length).toBe(activityBefore);
+});
+
+// what_bug_this_catches: the matrix page, which carries the CSRF value, served to ordinary staff.
+it('serves the matrix page with the CSRF value to the administrator cookie only', async () => {
+  const { send, service, staffSession, hostCalls } = fixture();
+  const staff = await staffSession();
+  const activityBefore = service.status.mock.calls.length;
+  for (const headers of [
+    {},
+    { cookie: `ph_staff=${staff.cookie}` },
+    { cookie: `ph_activation_admin=${staff.cookie}` },
+    { cookie: `ph_activation_admin=${adminCsrf}` },
+  ]) {
+    const refused = await send(adminConsolePath, { headers });
+    expect(refused.status).toBe(401);
+    expect(refused.body).not.toContain(adminCsrf);
+  }
+  expect(
+    (await send(adminConsolePath, { method: 'POST', headers: adminHeaders, body: dto })).status,
+  ).toBe(405);
+
+  const page = await send(adminConsolePath, {
+    headers: { cookie: `ph_activation_admin=${adminCookie}` },
+  });
+  expect(page.status).toBe(200);
+  expect(page.body).toContain(`<meta name="ph-activation-admin-csrf" content="${adminCsrf}" />`);
+  expect(page.body).not.toContain(adminCookie);
+  expect(page.headers['content-type']).toBe('text/html; charset=utf-8');
+  expect(page.headers['cache-control']).toBe('no-store');
+  expect(page.headers['content-security-policy']).toContain("script-src 'self';");
+  expect(page.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+  // The page itself reads nothing: no console call and no staff-session activity.
+  expect(hostCalls()).toBe(0);
   expect(service.status.mock.calls.length).toBe(activityBefore);
 });

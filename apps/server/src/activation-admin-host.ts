@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
 import type { TenantPool } from '../../../packages/platform/src/tenant-transaction.js';
 import {
   isActivationAdminEnrollment,
@@ -16,6 +19,8 @@ export function createActivationAdminHandler(options: {
   readonly staffSessionId: string;
   readonly enrollment: ActivationAdminEnrollment;
   readonly pool: TenantPool;
+  /** Folder of the built web app; the matrix page is `activation-admin.html` in it. */
+  readonly webRoot: string;
 }): (request: Request) => Promise<Response> {
   const { enrollment } = options;
   if (!isActivationAdminEnrollment(enrollment, options.staffSessionId))
@@ -33,5 +38,7 @@ export function createActivationAdminHandler(options: {
     adminCookie: enrollment.cookie,
     adminCsrf: enrollment.csrf,
     port: host.console,
+    consolePage: () =>
+      readFile(resolve(options.webRoot, 'activation-admin.html'), 'utf8').catch(() => null),
   });
 }
