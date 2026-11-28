@@ -7,6 +7,13 @@ vi.mock('node:http', async (importOriginal) => ({
   ...(await importOriginal<typeof NodeHttp>()),
   createServer: createServerMock,
 }));
+// The journey module graph is the slow import here (about a second idle, past the hook timeout on
+// a loaded machine) and no case below sends a request, so the service is never called. Its real
+// construction from these factories is covered in staff-journey.test.ts.
+vi.mock('./staff-journey.js', () => ({
+  createNativeStaffJourneyDependencies: (bindings: unknown) => bindings,
+  createStaffJourneyService: () => ({}),
+}));
 
 import {
   createStaffScenario,
@@ -112,7 +119,6 @@ describe('staff listener readiness without sockets', () => {
   beforeAll(async () => {
     // Module setup is separate from the event ordering under test; no timeout is raised.
     await import('../../../adapters/minio/src/blob-store.js');
-    await import('./staff-journey.js');
   });
 
   it('does not release the awaiting caller until listening, then removes startup handlers', async () => {
