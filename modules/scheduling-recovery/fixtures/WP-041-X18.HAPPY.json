@@ -1,0 +1,12 @@
+{
+  "requirement": "WP-041-X18",
+  "class": "HAPPY",
+  "clauses": ["AC1", "EX1"],
+  "contracts": [
+    "wp040-scheduling-recovery-double/v1",
+    "wp018-cansend-double/v1",
+    "wp044-reminder-dispatch-double/v1"
+  ],
+  "synthetic": true,
+  "whatBugThisCatches": "Pinned vendor response version is not retained in evidence."
+}

@@ -1,0 +1,12 @@
+{
+  "requirement": "REQ-SCH-032",
+  "class": "BOUNDARY",
+  "clauses": ["AC1", "AC2", "AC3", "AC4", "AC5", "AC6", "AC7", "EX1", "EX2", "EX3", "EX4"],
+  "contracts": [
+    "wp040-scheduling-recovery-double/v1",
+    "wp018-cansend-double/v1",
+    "wp044-reminder-dispatch-double/v1"
+  ],
+  "synthetic": true,
+  "whatBugThisCatches": "Tier, home-location, hold, or 30-day edges trigger wrong outreach."
+}

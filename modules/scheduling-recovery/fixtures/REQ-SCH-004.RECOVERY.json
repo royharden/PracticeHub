@@ -1,0 +1,12 @@
+{
+  "requirement": "REQ-SCH-004",
+  "class": "RECOVERY",
+  "clauses": ["AC1", "AC2", "AC3", "EX1"],
+  "contracts": [
+    "wp040-scheduling-recovery-double/v1",
+    "wp018-cansend-double/v1",
+    "wp044-reminder-dispatch-double/v1"
+  ],
+  "synthetic": true,
+  "whatBugThisCatches": "Fresh consent silently resurrects an old suppressed effect."
+}

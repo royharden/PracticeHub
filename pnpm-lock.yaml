@@ -644,6 +644,12 @@ importers:
         specifier: 8.16.3
         version: 8.16.3
 
+  modules/scheduling-recovery:
+    devDependencies:
+      '@practicehub/consent':
+        specifier: workspace:*
+        version: link:../consent
+
   modules/security-review-prep: {}
 
   modules/self-portability: {}
@@ -684,6 +690,9 @@ importers:
       '@practicehub/testkit':
         specifier: workspace:*
         version: link:../../packages/testkit
+      '@practicehub/twilio-sim-voice':
+        specifier: workspace:*
+        version: link:../../sims/twilio-sim-voice
       '@types/pg':
         specifier: 8.16.0
         version: 8.16.0

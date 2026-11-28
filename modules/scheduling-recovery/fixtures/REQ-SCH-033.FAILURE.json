@@ -1,0 +1,12 @@
+{
+  "requirement": "REQ-SCH-033",
+  "class": "FAILURE",
+  "clauses": ["AC1", "AC2", "AC3", "AC4", "EX1"],
+  "contracts": [
+    "wp040-scheduling-recovery-double/v1",
+    "wp018-cansend-double/v1",
+    "wp044-reminder-dispatch-double/v1"
+  ],
+  "synthetic": true,
+  "whatBugThisCatches": "Revoked consent is ignored or removes human visibility."
+}

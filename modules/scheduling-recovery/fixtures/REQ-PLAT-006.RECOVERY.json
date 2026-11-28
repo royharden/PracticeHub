@@ -1,0 +1,12 @@
+{
+  "requirement": "REQ-PLAT-006",
+  "class": "RECOVERY",
+  "clauses": ["AC1", "AC2", "AC3", "EX1"],
+  "contracts": [
+    "wp040-scheduling-recovery-double/v1",
+    "wp018-cansend-double/v1",
+    "wp044-reminder-dispatch-double/v1"
+  ],
+  "synthetic": true,
+  "whatBugThisCatches": "Restart loses idempotency, action history, or the patient promise."
+}

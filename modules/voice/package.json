@@ -18,6 +18,7 @@
   },
   "devDependencies": {
     "@practicehub/testkit": "workspace:*",
+    "@practicehub/twilio-sim-voice": "workspace:*",
     "@types/pg": "8.16.0",
     "pg": "8.16.3"
   }

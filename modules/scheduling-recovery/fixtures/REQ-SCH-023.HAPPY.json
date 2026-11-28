@@ -1,0 +1,12 @@
+{
+  "requirement": "REQ-SCH-023",
+  "class": "HAPPY",
+  "clauses": ["AC1", "AC2", "AC3", "EX1"],
+  "contracts": [
+    "wp040-scheduling-recovery-double/v1",
+    "wp018-cansend-double/v1",
+    "wp044-reminder-dispatch-double/v1"
+  ],
+  "synthetic": true,
+  "whatBugThisCatches": "No-show repair omits its evidence and accountable forward owners."
+}
