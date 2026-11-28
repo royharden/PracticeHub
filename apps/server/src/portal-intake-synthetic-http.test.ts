@@ -114,3 +114,54 @@ it('writes exactly one deny row when a signed-in member is refused at the lookup
   );
   expect(audits).toHaveLength(2);
 });
+
+// what_bug_this_catches: a signed-in member refused later in the handler left no trace.
+it('writes one deny row with its own code when the presentation or the authority row refuses', async () => {
+  const { get, current, audits, faults } = harness();
+  faults.presentation = true;
+  await status(await get(), 403);
+  faults.presentation = false;
+  current.authority = { ...current.authority, tenantId: 'other-synthetic' };
+  await status(await get(), 403);
+  expect(audits).toHaveLength(2);
+  for (const [index, code] of [
+    'presentation-not-available',
+    'authority-record-mismatch',
+  ].entries()) {
+    expect(audits[index]).toContain('synthetic-portal:np-guardian');
+    expect(audits[index]).toContain('access');
+    expect(audits[index]).toContain('portal-intake-view');
+    expect(audits[index]).toContain('deny');
+    expect(JSON.stringify(audits[index])).toContain(code);
+  }
+  // Not signed in, or malformed: still nothing.
+  await status(await get('ph_member=unknown'), 401);
+  await status(await get(undefined, 'Not-An-Id'), 400);
+  expect(audits).toHaveLength(2);
+});
+
+// what_bug_this_catches: a refusal answered as 403 although its audit row could not be written.
+it('answers 500 and keeps no row when the deny row cannot be written', async () => {
+  const { get, audits, faults } = harness();
+  faults.auditInsert = true;
+  await status(await get(undefined, 'another-patient'), 500);
+  faults.presentation = true;
+  await status(await get(), 500);
+  expect(audits).toHaveLength(0);
+});
+
+// what_bug_this_catches: a capability refusal answered 403 after its transaction rolled back,
+// leaving no record of the decision.
+it('records a capability denial in its own transaction before answering 403', async () => {
+  const { get, audits, faults } = harness();
+  faults.scaffolded = true;
+  await status(await get(), 403);
+  expect(audits).toHaveLength(1);
+  expect(audits[0]).toContain('authority-decision');
+  expect(audits[0]).toContain('deny');
+  expect(audits[0]).toContain('synthetic-portal:np-guardian');
+  expect(JSON.stringify(audits[0])).toContain('portal.intake');
+  faults.auditInsert = true;
+  await status(await get(), 500);
+  expect(audits).toHaveLength(1);
+});

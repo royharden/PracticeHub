@@ -101,6 +101,8 @@ export interface PortalIntakeHarness {
   readonly current: { authority: AuthorityRecord; consent: string };
   readonly row: Record<string, unknown>;
   readonly audits: unknown[][];
+  /** Refusal switches: no presentation; a failing audit insert; portal.intake only scaffolded. */
+  readonly faults: { presentation: boolean; auditInsert: boolean; scaffolded: boolean };
   readonly activityUpdates: unknown[][];
   readonly patient: string;
   /** The modeled database: answers the handler's SQL from the state above. */
@@ -157,6 +159,8 @@ export function harness(locale = 'ar'): PortalIntakeHarness {
   if (authority.outcome !== 'established') throw Error('guardian setup');
   const current = { authority: authority.record, consent: 'collection-consent-granted' };
   const audits: unknown[][] = [];
+  // Switches for the refusal paths: no presentation for the intake, a failing audit insert.
+  const faults = { presentation: false, auditInsert: false, scaffolded: false };
   const activityUpdates: unknown[][] = [];
   const origin = 'http://127.0.0.1:20400';
   const handle = createSyntheticPortalIntakeHttp({
@@ -168,11 +172,20 @@ export function harness(locale = 'ar'): PortalIntakeHarness {
       same(tenantId, tenant);
       return operation({ query });
     },
-    loadPresentation: async () => ({
-      page: base,
-      context: { patientState: 'NV' },
-      grants: seededGrants,
-    }),
+    loadPresentation: async () =>
+      faults.presentation
+        ? null
+        : {
+            page: base,
+            context: { patientState: 'NV' },
+            grants: faults.scaffolded
+              ? seededGrants.map((grant) =>
+                  grant.capabilityId === 'portal.intake'
+                    ? { ...grant, state: 'scaffolded' as const }
+                    : grant,
+                )
+              : seededGrants,
+          },
   });
   // Declared after its first use above; it runs only once a request arrives.
   async function query(
@@ -241,6 +254,7 @@ export function harness(locale = 'ar'): PortalIntakeHarness {
       return { rows: last ? [{ chain_seq: last[22], entry_hash: last[24] }] : [] };
     }
     if (sql.includes('INSERT INTO audit_evidence.audit_event')) {
+      if (faults.auditInsert) throw Error('synthetic audit store outage');
       audits.push([...params]);
       return { rows: [], rowCount: 1 };
     }
@@ -260,6 +274,7 @@ export function harness(locale = 'ar'): PortalIntakeHarness {
     current,
     row,
     audits,
+    faults,
     patient,
     activityUpdates,
     query,

@@ -9,6 +9,7 @@ import {
   type AuthSession,
   type PdpActor,
 } from '@practicehub/identity';
+import { auditInputForAuthorityDecision } from '../../../modules/audit-evidence/src/audit.js';
 import { appendAuditRecord, type Queryable } from '../../../modules/events/src/store.js';
 import { createAuthSessionLoader } from '../../../modules/identity/src/auth-session-store.js';
 import {
@@ -73,6 +74,16 @@ function response(status: number, html?: string) {
   });
 }
 
+/**
+ * GET /member/intake for one signed-in member. Audit rule: a request that is not a signed-in
+ * portal session (401) or is malformed (400) writes nothing. A signed-in member refused before
+ * the policy decision (unknown or foreign intake, no granted consent, presentation not available,
+ * authority row that does not match) gets an empty 403 and exactly one access/deny row with its
+ * own denial_code. A capability denial (the stored portal.intake grant does not allow the page)
+ * rolls the request back, then writes one authority-decision/deny row in its own transaction
+ * before the 403. If a refusal's row cannot be written the answer is 500: a refusal is never
+ * returned without its record.
+ */
 export function createSyntheticPortalIntakeHttp(options: MemberHttpOptions) {
   const origin = new URL(options.origin);
   if (
@@ -111,6 +122,8 @@ export function createSyntheticPortalIntakeHttp(options: MemberHttpOptions) {
     const cookie = cookies[0]?.slice('ph_member='.length);
     if (cookies.length !== 1 || !cookie || !/^[A-Za-z0-9_-]{1,256}$/.test(cookie))
       return response(401);
+    // Set once the portal session is proven, for the capability refusal recorded in the catch.
+    let signedIn: { tenantId: string; actorRef: string; at: string } | undefined;
     try {
       const member = await options.authenticateMember(cookie);
       if (!member) return response(401);
@@ -134,6 +147,11 @@ export function createSyntheticPortalIntakeHttp(options: MemberHttpOptions) {
           transaction: (_tenant, operation) => operation(exec),
         })(member.sessionId);
         if (!session || session.principal !== 'portal' || !session.synthetic) return response(401);
+        signedIn = {
+          tenantId: member.tenantId,
+          actorRef: 'synthetic-portal:' + session.personId,
+          at,
+        };
         // An authenticated member refused before any policy decision still leaves one access row,
         // so a session walking other patients' ids is visible. The row names the session's own
         // person and the requested intake reference, never the requested patient.
@@ -172,7 +190,7 @@ export function createSyntheticPortalIntakeHttp(options: MemberHttpOptions) {
           resources.page.definition.definitionId !== submission.definitionId ||
           resources.page.definition.version !== submission.definitionVersion
         )
-          return response(403);
+          return refuse('presentation-not-available');
         const subject = patientRef as AuthSession['personId'];
         const actorRef = 'synthetic-portal:' + session.personId;
         let actor: PdpActor;
@@ -198,7 +216,7 @@ export function createSyntheticPortalIntakeHttp(options: MemberHttpOptions) {
               record.subjectPersonId !== subject ||
               !record.synthetic
             )
-              return response(403);
+              return refuse('authority-record-mismatch');
             if (record.effectiveDate <= at.slice(0, 10)) records.push(record);
           }
           actor = {
@@ -253,7 +271,26 @@ export function createSyntheticPortalIntakeHttp(options: MemberHttpOptions) {
         return html === null ? response(403) : response(200, html);
       });
     } catch (error) {
-      return response(error instanceof CapabilityDeniedError ? 403 : 500);
+      if (!(error instanceof CapabilityDeniedError) || !signedIn) return response(500);
+      // The capability check threw, so the request's transaction rolled back. Record the decision
+      // in a transaction of its own and answer 403 only after it commits (as the staff journey
+      // does); if it cannot be recorded, the answer is 500.
+      const { tenantId, actorRef, at } = signedIn;
+      try {
+        await options.transaction(tenantId, (exec) =>
+          appendAuditRecord(
+            exec,
+            auditInputForAuthorityDecision(error.decision, {
+              auditId: 'deny-' + randomUUID(),
+              actorRef,
+              occurredAt: at,
+            }),
+          ),
+        );
+      } catch {
+        return response(500);
+      }
+      return response(403);
     }
   };
 }
