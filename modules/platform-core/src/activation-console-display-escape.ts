@@ -29,7 +29,9 @@ function escapeText(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
-export function escapeActivationConsoleDisplayTextV1(value: unknown): ActivationConsoleDisplayEscapeV1 {
+export function escapeActivationConsoleDisplayTextV1(
+  value: unknown,
+): ActivationConsoleDisplayEscapeV1 {
   if (typeof value !== 'string') return invalidText;
   return { status: 'escaped', text: escapeText(value) };
 }

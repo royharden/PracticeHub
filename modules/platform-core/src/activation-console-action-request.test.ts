@@ -9,50 +9,90 @@ import { type CapabilityGrant, type CapabilityState } from './capability.js';
 
 const fixed = 'action-request-unreadable';
 
-function grant(capabilityId: CapabilityGrant['capabilityId'], state: CapabilityState,
-  scope: CapabilityGrant['scope'] = {}): CapabilityGrant {
+function grant(
+  capabilityId: CapabilityGrant['capabilityId'],
+  state: CapabilityState,
+  scope: CapabilityGrant['scope'] = {},
+): CapabilityGrant {
   return {
-    capabilityId, state, scope, tenantId: 'synthetic-tenant', sinceEventId: null,
-    evidenceRefs: [], rollbackRef: 'synthetic:rollback', synthetic: true,
+    capabilityId,
+    state,
+    scope,
+    tenantId: 'synthetic-tenant',
+    sinceEventId: null,
+    evidenceRefs: [],
+    rollbackRef: 'synthetic:rollback',
+    synthetic: true,
   };
 }
 
-function fixture(state: CapabilityState = 'disabled', targetState: CapabilityState = 'scaffolded'): Input {
+function fixture(
+  state: CapabilityState = 'disabled',
+  targetState: CapabilityState = 'scaffolded',
+): Input {
   const bound: Input['bound'] = {
-    tenantId: 'synthetic-tenant', capabilityId: 'synthetic.module',
-    scope: { location: 'synthetic-location' }, targetState, initiatorRef: 'synthetic-initiator',
+    tenantId: 'synthetic-tenant',
+    capabilityId: 'synthetic.module',
+    scope: { location: 'synthetic-location' },
+    targetState,
+    initiatorRef: 'synthetic-initiator',
   };
   const target = {
-    tenantId: bound.tenantId, capabilityId: bound.capabilityId,
-    scope: bound.scope, targetState: bound.targetState,
+    tenantId: bound.tenantId,
+    capabilityId: bound.capabilityId,
+    scope: bound.scope,
+    targetState: bound.targetState,
   };
   return {
     registry: {
       version: 1,
-      definitions: ['synthetic.module', 'platform.capability-registry', 'synthetic.prerequisite'].map(
-        (capabilityId) => ({
-          capabilityId: capabilityId as CapabilityGrant['capabilityId'],
-          ownerRole: 'synthetic-owner', dimensions: ['location'], description: 'Synthetic fixture',
-        })),
-      edges: [], ceilings: [],
+      definitions: [
+        'synthetic.module',
+        'platform.capability-registry',
+        'synthetic.prerequisite',
+      ].map((capabilityId) => ({
+        capabilityId: capabilityId as CapabilityGrant['capabilityId'],
+        ownerRole: 'synthetic-owner',
+        dimensions: ['location'],
+        description: 'Synthetic fixture',
+      })),
+      edges: [],
+      ceilings: [],
       approvalPolicy: {
-        version: 1, status: 'adjudicated', authorityApprovalMinimum: 1,
+        version: 1,
+        status: 'adjudicated',
+        authorityApprovalMinimum: 1,
         rehearsedRollbackEvidencePrefix: 'synthetic:rehearsed/',
       },
     },
-    grants: [grant('platform.capability-registry', 'simulated'), grant('synthetic.module', state, bound.scope)],
+    grants: [
+      grant('platform.capability-registry', 'simulated'),
+      grant('synthetic.module', state, bound.scope),
+    ],
     context: { tenantId: bound.tenantId, scope: {} },
     bound,
     requested: { evidenceIds: ['receipt'], approvalIds: ['approval'] },
     catalog: [
-      { ...target, id: 'receipt', validity: 'valid', payload: { kind: 'evidence', evidenceRef: 'synthetic:receipt' } },
       {
-        ...target, id: 'approval', validity: 'valid',
-        payload: { kind: 'approval', approval: { approverRef: 'synthetic-reviewer', role: 'synthetic-owner' } },
+        ...target,
+        id: 'receipt',
+        validity: 'valid',
+        payload: { kind: 'evidence', evidenceRef: 'synthetic:receipt' },
+      },
+      {
+        ...target,
+        id: 'approval',
+        validity: 'valid',
+        payload: {
+          kind: 'approval',
+          approval: { approverRef: 'synthetic-reviewer', role: 'synthetic-owner' },
+        },
       },
     ],
     metadata: {
-      rollbackRef: 'synthetic:rollback', reviewRef: 'synthetic:review', reason: 'synthetic preparation',
+      rollbackRef: 'synthetic:rollback',
+      reviewRef: 'synthetic:review',
+      reason: 'synthetic preparation',
       targetCapabilityId: 'synthetic.prerequisite',
     },
   };
@@ -178,7 +218,11 @@ describe('activation action request from a prepared transition', () => {
       throw new Error('do-not-leak');
     });
     const hostile: Record<string, unknown> = {};
-    Object.defineProperty(hostile, 'status', { get() { throw new Error('do-not-leak'); } });
+    Object.defineProperty(hostile, 'status', {
+      get() {
+        throw new Error('do-not-leak');
+      },
+    });
     expectFixed(hostile);
     expectFixed({
       status: 'refused',
@@ -201,7 +245,10 @@ describe('activation action request from a prepared transition', () => {
   it('does not read an inherited status as a prepared action', () => {
     const prepared = prepare(fixture());
     if (prepared.status !== 'prepared') throw new Error('expected prepared');
-    const inherited = Object.create({ status: 'prepared', request: prepared.request }) as ActivationConsolePreparationV1;
+    const inherited = Object.create({
+      status: 'prepared',
+      request: prepared.request,
+    }) as ActivationConsolePreparationV1;
     expectFixed(inherited);
   });
 });

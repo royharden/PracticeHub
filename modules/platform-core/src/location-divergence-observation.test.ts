@@ -3,16 +3,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { observeLocationDivergence } from './location-divergence-observation.js';
 import * as jurisdiction from './jurisdiction.js';
 
-function fact(overrides: {
-  readonly tenantId?: unknown;
-  readonly captureId?: unknown;
-  readonly contextRef?: unknown;
-  readonly stage?: unknown;
-  readonly stateCode?: unknown;
-  readonly capturedAt?: unknown;
-  readonly source?: unknown;
-  readonly synthetic?: unknown;
-} = {}) {
+function fact(
+  overrides: {
+    readonly tenantId?: unknown;
+    readonly captureId?: unknown;
+    readonly contextRef?: unknown;
+    readonly stage?: unknown;
+    readonly stateCode?: unknown;
+    readonly capturedAt?: unknown;
+    readonly source?: unknown;
+    readonly synthetic?: unknown;
+  } = {},
+) {
   return {
     tenantId: overrides.tenantId ?? 'synthetic-tenant',
     captureId: overrides.captureId ?? 'synthetic-booking',
@@ -25,15 +27,17 @@ function fact(overrides: {
   };
 }
 
-function visit(overrides: {
-  readonly tenantId?: unknown;
-  readonly captureId?: unknown;
-  readonly contextRef?: unknown;
-  readonly stateCode?: unknown;
-  readonly capturedAt?: unknown;
-  readonly source?: unknown;
-  readonly synthetic?: unknown;
-} = {}) {
+function visit(
+  overrides: {
+    readonly tenantId?: unknown;
+    readonly captureId?: unknown;
+    readonly contextRef?: unknown;
+    readonly stateCode?: unknown;
+    readonly capturedAt?: unknown;
+    readonly source?: unknown;
+    readonly synthetic?: unknown;
+  } = {},
+) {
   return fact({
     captureId: 'synthetic-visit',
     stage: 'visit-start',
@@ -170,10 +174,7 @@ describe('location divergence observation', () => {
   it.each([
     {
       name: 'two context refs',
-      input: () => [
-        fact(),
-        visit({ contextRef: 'other-context' }),
-      ],
+      input: () => [fact(), visit({ contextRef: 'other-context' })],
     },
     {
       name: 'two tenants',

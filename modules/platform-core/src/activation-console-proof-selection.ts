@@ -56,7 +56,10 @@ export type ActivationProofSelectionV1 =
     }
   | { readonly status: 'refused'; readonly reasons: readonly ActivationProofRefusalV1[] };
 
-export const activationProofSelectionLimitsV1 = Object.freeze({ selectedPerList: 100, catalog: 1000 });
+export const activationProofSelectionLimitsV1 = Object.freeze({
+  selectedPerList: 100,
+  catalog: 1000,
+});
 
 class SelectionRefusal extends Error {
   constructor(readonly code: ActivationProofRefusalV1) {
@@ -69,13 +72,20 @@ function refuse(code: ActivationProofRefusalV1): never {
 }
 
 /** Only plain, own data properties are read; accessors are never invoked. */
-function record(value: unknown, keys: readonly string[], code: ActivationProofRefusalV1): Record<string, unknown> {
+function record(
+  value: unknown,
+  keys: readonly string[],
+  code: ActivationProofRefusalV1,
+): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return refuse(code);
   const prototype: unknown = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null) return refuse(code);
   const descriptors = Object.getOwnPropertyDescriptors(value);
   const names = Reflect.ownKeys(descriptors);
-  if (names.length !== keys.length || names.some((key) => typeof key !== 'string' || !keys.includes(key))) {
+  if (
+    names.length !== keys.length ||
+    names.some((key) => typeof key !== 'string' || !keys.includes(key))
+  ) {
     return refuse(code);
   }
   const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
@@ -93,7 +103,8 @@ function text(value: unknown, code: ActivationProofRefusalV1): string {
 }
 
 function state(value: unknown, code: ActivationProofRefusalV1): CapabilityState {
-  if (typeof value !== 'string' || !(capabilityStates as readonly string[]).includes(value)) return refuse(code);
+  if (typeof value !== 'string' || !(capabilityStates as readonly string[]).includes(value))
+    return refuse(code);
   return value as CapabilityState;
 }
 
@@ -107,7 +118,13 @@ function capabilityId(value: unknown, code: ActivationProofRefusalV1): Capabilit
 function scope(value: unknown, code: ActivationProofRefusalV1): CapabilityScope {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return refuse(code);
   const names = Reflect.ownKeys(value);
-  if (names.some((key) => typeof key !== 'string' || !(initialCapabilityDimensions as readonly string[]).includes(key))) {
+  if (
+    names.some(
+      (key) =>
+        typeof key !== 'string' ||
+        !(initialCapabilityDimensions as readonly string[]).includes(key),
+    )
+  ) {
     return refuse(code);
   }
   const data = record(value, names as string[], code);
@@ -118,7 +135,12 @@ function scope(value: unknown, code: ActivationProofRefusalV1): CapabilityScope 
   return copy;
 }
 
-function array(value: unknown, maximum: number, invalid: ActivationProofRefusalV1, overflow: ActivationProofRefusalV1): readonly unknown[] {
+function array(
+  value: unknown,
+  maximum: number,
+  invalid: ActivationProofRefusalV1,
+  overflow: ActivationProofRefusalV1,
+): readonly unknown[] {
   if (!Array.isArray(value)) return refuse(invalid);
   if (value.length > maximum) return refuse(overflow);
   const copy: unknown[] = [];
@@ -131,13 +153,17 @@ function array(value: unknown, maximum: number, invalid: ActivationProofRefusalV
 }
 
 function sameTarget(bound: ActivationProofBoundV1, entry: ActivationProofCatalogEntryV1): boolean {
-  return bound.tenantId === entry.tenantId &&
+  return (
+    bound.tenantId === entry.tenantId &&
     bound.capabilityId === entry.capabilityId &&
     bound.targetState === entry.targetState &&
     canonicalScopeKey(bound.scope) === canonicalScopeKey(entry.scope) &&
     // Delimiter-bearing values can collide in the canonical string. Preserve exact scope equality too.
     Object.keys(bound.scope).length === Object.keys(entry.scope).length &&
-    Object.entries(bound.scope).every(([key, value]) => entry.scope[key as CapabilityDimension] === value);
+    Object.entries(bound.scope).every(
+      ([key, value]) => entry.scope[key as CapabilityDimension] === value,
+    )
+  );
 }
 
 /**
@@ -155,7 +181,11 @@ export function selectActivationConsoleProofsV1(
 ): ActivationProofSelectionV1 {
   let invalid: ActivationProofRefusalV1 = 'invalid-bound';
   try {
-    const b = record(boundInput, ['tenantId', 'capabilityId', 'targetState', 'scope', 'initiatorRef'], invalid);
+    const b = record(
+      boundInput,
+      ['tenantId', 'capabilityId', 'targetState', 'scope', 'initiatorRef'],
+      invalid,
+    );
     const bound: ActivationProofBoundV1 = {
       tenantId: text(b['tenantId'], invalid),
       capabilityId: capabilityId(b['capabilityId'], invalid),
@@ -176,7 +206,11 @@ export function selectActivationConsoleProofsV1(
     const entries = array(catalogInput, 1000, invalid, 'catalog-limit');
     const catalog = new Map<string, ActivationProofCatalogEntryV1>();
     for (const raw of entries) {
-      const entry = record(raw, ['id', 'tenantId', 'capabilityId', 'targetState', 'scope', 'validity', 'payload'], invalid);
+      const entry = record(
+        raw,
+        ['id', 'tenantId', 'capabilityId', 'targetState', 'scope', 'validity', 'payload'],
+        invalid,
+      );
       const id = text(entry['id'], invalid);
       if (catalog.has(id)) return refuse('ambiguous-catalog-id');
       const rawPayload = entry['payload'];
@@ -188,7 +222,13 @@ export function selectActivationConsoleProofsV1(
       if (kind.value === 'approval') {
         const p = record(rawPayload, ['kind', 'approval'], invalid);
         const approval = record(p['approval'], ['approverRef', 'role'], invalid);
-        payload = { kind: 'approval', approval: { approverRef: text(approval['approverRef'], invalid), role: text(approval['role'], invalid) } };
+        payload = {
+          kind: 'approval',
+          approval: {
+            approverRef: text(approval['approverRef'], invalid),
+            role: text(approval['role'], invalid),
+          },
+        };
       } else if (kind.value === 'evidence') {
         const p = record(rawPayload, ['kind', 'evidenceRef'], invalid);
         payload = { kind: 'evidence', evidenceRef: text(p['evidenceRef'], invalid) };
@@ -210,16 +250,22 @@ export function selectActivationConsoleProofsV1(
       for (const id of list) {
         const entry = catalog.get(id);
         if (entry === undefined) return refuse('unknown-id');
-        if (entry.payload.kind !== (index === 0 ? 'evidence' : 'approval')) return refuse('wrong-kind');
+        if (entry.payload.kind !== (index === 0 ? 'evidence' : 'approval'))
+          return refuse('wrong-kind');
         if (entry.validity !== 'valid') return refuse('revoked-proof');
         if (!sameTarget(bound, entry)) return refuse('target-mismatch');
         if (entry.payload.kind === 'approval') {
-          if (entry.payload.approval.approverRef === bound.initiatorRef) return refuse('self-approval');
+          if (entry.payload.approval.approverRef === bound.initiatorRef)
+            return refuse('self-approval');
           approvals.push(Object.freeze({ ...entry.payload.approval }));
         } else evidenceRefs.push(entry.payload.evidenceRef);
       }
     }
-    return Object.freeze({ status: 'selected', approvals: Object.freeze(approvals), evidenceRefs: Object.freeze(evidenceRefs) });
+    return Object.freeze({
+      status: 'selected',
+      approvals: Object.freeze(approvals),
+      evidenceRefs: Object.freeze(evidenceRefs),
+    });
   } catch (error: unknown) {
     let code: ActivationProofRefusalV1 = invalid;
     try {

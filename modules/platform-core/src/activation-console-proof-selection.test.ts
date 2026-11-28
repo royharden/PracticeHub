@@ -15,12 +15,24 @@ const bound: ActivationProofBoundV1 = {
 const request = { evidenceIds: ['evidence-1'], approvalIds: ['approval-1'] };
 const empty = { evidenceIds: [], approvalIds: [] };
 function evidence(id = 'evidence-1'): ActivationProofCatalogEntryV1 {
-  return { id, tenantId: bound.tenantId, capabilityId: bound.capabilityId,
-    targetState: bound.targetState, scope: { cohort: 'synthetic-cohort', location: 'synthetic-location' },
-    validity: 'valid', payload: { kind: 'evidence', evidenceRef: `synthetic-ref:${id}` } };
+  return {
+    id,
+    tenantId: bound.tenantId,
+    capabilityId: bound.capabilityId,
+    targetState: bound.targetState,
+    scope: { cohort: 'synthetic-cohort', location: 'synthetic-location' },
+    validity: 'valid',
+    payload: { kind: 'evidence', evidenceRef: `synthetic-ref:${id}` },
+  };
 }
 function approval(id = 'approval-1'): ActivationProofCatalogEntryV1 {
-  return { ...evidence(id), payload: { kind: 'approval', approval: { approverRef: 'synthetic-independent', role: 'synthetic-role' } } };
+  return {
+    ...evidence(id),
+    payload: {
+      kind: 'approval',
+      approval: { approverRef: 'synthetic-independent', role: 'synthetic-role' },
+    },
+  };
 }
 function refused(value: ReturnType<typeof select>, reason: string): void {
   expect(value).toEqual({ status: 'refused', reasons: [reason] });
@@ -29,24 +41,47 @@ function refused(value: ReturnType<typeof select>, reason: string): void {
 
 describe('trusted-catalog proof selection (not record authentication)', () => {
   it('selects exact target records in requested order, independent of catalog order', () => {
-    const result = select(bound, { evidenceIds: ['evidence-2', 'evidence-1'], approvalIds: ['approval-2', 'approval-1'] },
-      [approval(), evidence(), approval('approval-2'), evidence('evidence-2')]);
-    expect(result).toEqual({ status: 'selected', evidenceRefs: ['synthetic-ref:evidence-2', 'synthetic-ref:evidence-1'],
-      approvals: [{ approverRef: 'synthetic-independent', role: 'synthetic-role' }, { approverRef: 'synthetic-independent', role: 'synthetic-role' }] });
+    const result = select(
+      bound,
+      { evidenceIds: ['evidence-2', 'evidence-1'], approvalIds: ['approval-2', 'approval-1'] },
+      [approval(), evidence(), approval('approval-2'), evidence('evidence-2')],
+    );
+    expect(result).toEqual({
+      status: 'selected',
+      evidenceRefs: ['synthetic-ref:evidence-2', 'synthetic-ref:evidence-1'],
+      approvals: [
+        { approverRef: 'synthetic-independent', role: 'synthetic-role' },
+        { approverRef: 'synthetic-independent', role: 'synthetic-role' },
+      ],
+    });
   });
 
   it('returns empty arrays without deciding whether the governed command needs proofs', () => {
-    expect(select(bound, empty, [])).toEqual({ status: 'selected', approvals: [], evidenceRefs: [] });
+    expect(select(bound, empty, [])).toEqual({
+      status: 'selected',
+      approvals: [],
+      evidenceRefs: [],
+    });
   });
 
   it('refuses an unknown ID atomically after an earlier valid selection', () => {
-    refused(select(bound, { evidenceIds: ['evidence-1', 'unknown-private-id'], approvalIds: [] }, [evidence()]), 'unknown-id');
+    refused(
+      select(bound, { evidenceIds: ['evidence-1', 'unknown-private-id'], approvalIds: [] }, [
+        evidence(),
+      ]),
+      'unknown-id',
+    );
   });
 
   it('does not trim or normalize IDs into a different trusted record', () => {
-    refused(select(bound, { evidenceIds: [' evidence-1 '], approvalIds: [] }, [evidence()]), 'unknown-id');
+    refused(
+      select(bound, { evidenceIds: [' evidence-1 '], approvalIds: [] }, [evidence()]),
+      'unknown-id',
+    );
     const exact = evidence(' evidence-1 ');
-    expect(select(bound, { evidenceIds: [' evidence-1 '], approvalIds: [] }, [exact]).status).toBe('selected');
+    expect(select(bound, { evidenceIds: [' evidence-1 '], approvalIds: [] }, [exact]).status).toBe(
+      'selected',
+    );
   });
 
   it.each(['evidenceIds', 'approvalIds'] as const)('rejects duplicate requested %s', (kind) => {
@@ -63,7 +98,10 @@ describe('trusted-catalog proof selection (not record authentication)', () => {
   });
 
   it('refuses a selected revoked proof but may ignore a well-formed unselected revoked record', () => {
-    refused(select(bound, request, [evidence(), { ...approval(), validity: 'revoked' }]), 'revoked-proof');
+    refused(
+      select(bound, request, [evidence(), { ...approval(), validity: 'revoked' }]),
+      'revoked-proof',
+    );
     expect(select(bound, empty, [{ ...approval(), validity: 'revoked' }]).status).toBe('selected');
   });
 
@@ -75,47 +113,121 @@ describe('trusted-catalog proof selection (not record authentication)', () => {
     { scope: { location: 'other-location', cohort: 'synthetic-cohort' } },
     { scope: { location: 'synthetic-location', cohort: 'synthetic-cohort', payer: 'extra' } },
   ])('rejects exact-target mismatch %j', (difference) => {
-    refused(select(bound, request, [evidence(), { ...approval(), ...difference }]), 'target-mismatch');
+    refused(
+      select(bound, request, [evidence(), { ...approval(), ...difference }]),
+      'target-mismatch',
+    );
   });
 
   it('does not let delimiter collisions in canonicalScopeKey alias another scope', () => {
     const b = { ...bound, scope: { location: 'a/payer=b' } };
-    refused(select(b, { evidenceIds: ['evidence-1'], approvalIds: [] }, [{ ...evidence(), scope: { location: 'a', payer: 'b' } }]), 'target-mismatch');
+    refused(
+      select(b, { evidenceIds: ['evidence-1'], approvalIds: [] }, [
+        { ...evidence(), scope: { location: 'a', payer: 'b' } },
+      ]),
+      'target-mismatch',
+    );
   });
 
   it('rejects selected self-approval while not treating role labels as authority', () => {
-    const self = { ...approval(), payload: { kind: 'approval', approval: { approverRef: bound.initiatorRef, role: 'Sponsor' } } };
+    const self = {
+      ...approval(),
+      payload: { kind: 'approval', approval: { approverRef: bound.initiatorRef, role: 'Sponsor' } },
+    };
     refused(select(bound, request, [evidence(), self]), 'self-approval');
     expect(select(bound, request, [evidence(), approval()]).status).toBe('selected');
     // Acceptance here means selection from supplied data, not authentication or policy satisfaction.
   });
 
-  it.each([null, undefined, [], 1, { ...bound, tenantId: '' }, { ...bound, initiatorRef: ' ' },
-    { ...bound, targetState: 'invented' }, { ...bound, capabilityId: 'malformed' }, { ...bound, scope: { invented: 'scope' } },
-    { ...bound, scope: { location: 1 } }])('refuses malformed bound input %#', (value) => {
+  it.each([
+    null,
+    undefined,
+    [],
+    1,
+    { ...bound, tenantId: '' },
+    { ...bound, initiatorRef: ' ' },
+    { ...bound, targetState: 'invented' },
+    { ...bound, capabilityId: 'malformed' },
+    { ...bound, scope: { invented: 'scope' } },
+    { ...bound, scope: { location: 1 } },
+  ])('refuses malformed bound input %#', (value) => {
     refused(select(value, empty, []), 'invalid-bound');
   });
 
-  it.each([null, [], {}, { evidenceIds: [], approvalIds: [], tenantId: 'client-override' },
-    { evidenceIds: [null], approvalIds: [] }, { evidenceIds: [' '], approvalIds: [] },
-    { evidenceIds: [], approvalIds: [1] }])('refuses malformed request or client override %#', (value) => {
+  it.each([
+    null,
+    [],
+    {},
+    { evidenceIds: [], approvalIds: [], tenantId: 'client-override' },
+    { evidenceIds: [null], approvalIds: [] },
+    { evidenceIds: [' '], approvalIds: [] },
+    { evidenceIds: [], approvalIds: [1] },
+  ])('refuses malformed request or client override %#', (value) => {
     refused(select(bound, value, []), 'invalid-request');
   });
 
-  it.each([null, {}, [null], [{ ...evidence(), validity: 'invented' }],
-    [{ ...evidence(), id: '' }], [{ ...evidence(), capabilityId: 'malformed' }], [{ ...evidence(), payload: { kind: 'evidence', evidenceRef: ' ' } }],
+  it.each([
+    null,
+    {},
+    [null],
+    [{ ...evidence(), validity: 'invented' }],
+    [{ ...evidence(), id: '' }],
+    [{ ...evidence(), capabilityId: 'malformed' }],
+    [{ ...evidence(), payload: { kind: 'evidence', evidenceRef: ' ' } }],
     [{ ...approval(), payload: { kind: 'approval', approval: { approverRef: '', role: 'role' } } }],
-    [{ ...approval(), payload: { kind: 'approval', approval: { approverRef: 'actor', role: '' } } }],
-    [{ ...approval(), payload: { kind: 'approval', approval: { approverRef: 'actor', role: 'role', authorized: true } } }],
-    [{ ...evidence(), payload: { kind: 'invented' } }], [{ ...evidence(), scope: null }]])('refuses malformed catalog/payload %#', (value) => {
+    [
+      {
+        ...approval(),
+        payload: { kind: 'approval', approval: { approverRef: 'actor', role: '' } },
+      },
+    ],
+    [
+      {
+        ...approval(),
+        payload: {
+          kind: 'approval',
+          approval: { approverRef: 'actor', role: 'role', authorized: true },
+        },
+      },
+    ],
+    [{ ...evidence(), payload: { kind: 'invented' } }],
+    [{ ...evidence(), scope: null }],
+  ])('refuses malformed catalog/payload %#', (value) => {
     refused(select(bound, empty, value), 'invalid-catalog');
   });
 
   it('rejects accessors and sparse arrays without invoking getters', () => {
     let reads = 0;
-    const getter = (): never => { reads += 1; throw new Error('private-secret'); };
-    refused(select({ ...bound, get tenantId() { return getter(); } }, empty, []), 'invalid-bound');
-    refused(select(bound, { get evidenceIds() { return getter(); }, approvalIds: [] }, []), 'invalid-request');
+    const getter = (): never => {
+      reads += 1;
+      throw new Error('private-secret');
+    };
+    refused(
+      select(
+        {
+          ...bound,
+          get tenantId() {
+            return getter();
+          },
+        },
+        empty,
+        [],
+      ),
+      'invalid-bound',
+    );
+    refused(
+      select(
+        bound,
+        {
+          get evidenceIds() {
+            return getter();
+          },
+          approvalIds: [],
+        },
+        [],
+      ),
+      'invalid-request',
+    );
     const catalog = [evidence()];
     Object.defineProperty(catalog, '0', { get: getter });
     refused(select(bound, empty, catalog), 'invalid-catalog');
@@ -125,19 +237,44 @@ describe('trusted-catalog proof selection (not record authentication)', () => {
 
   it('bounds work at 100 IDs per list and 1000 catalog records, checking overflow before elements', () => {
     const rows = Array.from({ length: 1000 }, (_, i) => evidence(`id-${i}`));
-    expect(select(bound, { evidenceIds: rows.slice(0, 100).map((row) => row.id), approvalIds: [] }, rows).status).toBe('selected');
+    expect(
+      select(bound, { evidenceIds: rows.slice(0, 100).map((row) => row.id), approvalIds: [] }, rows)
+        .status,
+    ).toBe('selected');
     const excessive = new Array(101);
-    Object.defineProperty(excessive, '0', { get: () => { throw new Error('must not inspect oversized list'); } });
+    Object.defineProperty(excessive, '0', {
+      get: () => {
+        throw new Error('must not inspect oversized list');
+      },
+    });
     refused(select(bound, { evidenceIds: excessive, approvalIds: [] }, []), 'selection-limit');
     refused(select(bound, { evidenceIds: [], approvalIds: excessive }, []), 'selection-limit');
     const huge = new Array(1001);
-    Object.defineProperty(huge, '0', { get: () => { throw new Error('must not inspect oversized catalog'); } });
+    Object.defineProperty(huge, '0', {
+      get: () => {
+        throw new Error('must not inspect oversized catalog');
+      },
+    });
     refused(select(bound, empty, huge), 'catalog-limit');
   });
 
   it('contains hostile reflection failures without leaking the thrown object', () => {
-    const thrown = new Proxy({}, { getPrototypeOf: () => { throw new Error('private exception'); } });
-    const unsafe = new Proxy({}, { getPrototypeOf: () => { throw thrown; } });
+    const thrown = new Proxy(
+      {},
+      {
+        getPrototypeOf: () => {
+          throw new Error('private exception');
+        },
+      },
+    );
+    const unsafe = new Proxy(
+      {},
+      {
+        getPrototypeOf: () => {
+          throw thrown;
+        },
+      },
+    );
     refused(select(unsafe, empty, []), 'invalid-bound');
   });
 

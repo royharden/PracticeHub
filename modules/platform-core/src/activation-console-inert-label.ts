@@ -16,9 +16,7 @@ export interface ActivationInertUnlabelledV1 {
   readonly status: 'unlabelled';
 }
 
-export type ActivationInertLabelFieldV1 =
-  | ActivationInertLabelledV1
-  | ActivationInertUnlabelledV1;
+export type ActivationInertLabelFieldV1 = ActivationInertLabelledV1 | ActivationInertUnlabelledV1;
 
 export interface ActivationInertReasonV1 {
   readonly text: string;
@@ -38,8 +36,7 @@ export interface ActivationInertLabelRefusedV1 {
 }
 
 export type ActivationInertLabelProjectionV1 =
-  | ActivationInertLabelAdmittedV1
-  | ActivationInertLabelRefusedV1;
+  ActivationInertLabelAdmittedV1 | ActivationInertLabelRefusedV1;
 
 function codePointLength(value: string): number {
   return [...value].length;
@@ -66,7 +63,11 @@ function labelField(
       return unlabelled();
     }
     const value = catalog[key];
-    if (typeof value !== 'string' || value.trim() === '' || codePointLength(value) > LABEL_MAX_CODE_POINTS) {
+    if (
+      typeof value !== 'string' ||
+      value.trim() === '' ||
+      codePointLength(value) > LABEL_MAX_CODE_POINTS
+    ) {
       return unlabelled();
     }
     return Object.freeze({ status: 'labelled', text: value });

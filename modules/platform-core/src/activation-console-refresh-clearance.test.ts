@@ -31,7 +31,12 @@ const retained = map(
   {
     'module-a': draft('unsent', 'module-a-unsent-evidence', 'module-a-unsent-approval', 'reviewed'),
     'module-b': draft('accepted', 'module-b-submitted-evidence', 'module-b-submitted-approval'),
-    'module-c': draft('refused', 'module-c-refused-evidence', 'module-c-refused-approval', 'reviewed'),
+    'module-c': draft(
+      'refused',
+      'module-c-refused-evidence',
+      'module-c-refused-approval',
+      'reviewed',
+    ),
   },
   true,
 );
@@ -133,7 +138,11 @@ describe('activation console refresh clearance', () => {
       {
         'module-a': draft('unsent', 'kept-evidence', 'kept-approval', 'reviewed'),
         'module-gone': draft('unsent', 'gone-evidence', 'gone-approval'),
-        'module-submitted-gone': draft('accepted', 'submitted-gone-evidence', 'submitted-gone-approval'),
+        'module-submitted-gone': draft(
+          'accepted',
+          'submitted-gone-evidence',
+          'submitted-gone-approval',
+        ),
         'module-refused-gone': draft('refused', 'refused-gone-evidence', 'refused-gone-approval'),
       },
       true,
@@ -165,7 +174,12 @@ describe('activation console refresh clearance', () => {
 
   it('keeps an own __proto__ unsent draft and an own __proto__ refused draft', () => {
     for (const disposition of ['unsent', 'refused'] as const) {
-      const kept = draft(disposition, `${disposition}-proto-evidence`, `${disposition}-proto-approval`, 'reviewed');
+      const kept = draft(
+        disposition,
+        `${disposition}-proto-evidence`,
+        `${disposition}-proto-approval`,
+        'reviewed',
+      );
       const other = draft('unsent', 'b-unsent-evidence', 'b-unsent-approval');
       const drafts: Record<string, ActivationConsoleRetainedDraftV1> = {};
       Object.defineProperty(drafts, '__proto__', {

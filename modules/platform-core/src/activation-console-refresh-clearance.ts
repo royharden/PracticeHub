@@ -7,11 +7,7 @@
  */
 
 export type ActivationConsoleDraftDispositionV1 =
-  | 'unsent'
-  | 'accepted'
-  | 'pending'
-  | 'unknown'
-  | 'refused';
+  'unsent' | 'accepted' | 'pending' | 'unknown' | 'refused';
 
 export interface ActivationConsoleRetainedDraftV1 {
   readonly target: string;
@@ -32,7 +28,8 @@ export interface ActivationConsoleRefreshSnapshotV1 {
 
 export type ActivationConsoleTaggedRefreshV1 =
   | {
-      readonly tag: 'another-module-action' | 'retarget' | 'refusal' | 'same-tenant' | 'failed' | 'mismatched';
+      readonly tag:
+        'another-module-action' | 'retarget' | 'refusal' | 'same-tenant' | 'failed' | 'mismatched';
       readonly reason?: string;
     }
   | {
@@ -80,7 +77,11 @@ export function projectActivationConsoleRefreshClearanceV1(
     if (!present.has(moduleId)) continue;
     const draft = previous.drafts[moduleId];
     if (draft === undefined) continue;
-    if (draft.disposition === 'accepted' || draft.disposition === 'pending' || draft.disposition === 'unknown') {
+    if (
+      draft.disposition === 'accepted' ||
+      draft.disposition === 'pending' ||
+      draft.disposition === 'unknown'
+    ) {
       continue;
     }
     // Ordinary assignment treats __proto__ as the prototype setter. Keep every id,

@@ -3,11 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { observeLocationWellFormed } from './location-well-formed-observation.js';
-import {
-  assertLocationWellFormed,
-  TenancyInvariantError,
-  type Location,
-} from './tenancy.js';
+import { assertLocationWellFormed, TenancyInvariantError, type Location } from './tenancy.js';
 
 function location(overrides: Partial<Location> = {}): Location {
   return {
@@ -22,9 +18,10 @@ function location(overrides: Partial<Location> = {}): Location {
   } as Location;
 }
 
-function countedTenant(
-  sample: Location,
-): { readonly location: Location; readonly reads: () => number } {
+function countedTenant(sample: Location): {
+  readonly location: Location;
+  readonly reads: () => number;
+} {
   let reads = 0;
   const value: Record<string, unknown> = { ...sample };
   const tenantId = sample.tenantId;

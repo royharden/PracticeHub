@@ -13,7 +13,10 @@ describe('effective date observation', () => {
   });
 
   it('calls isEffectiveDate and does not select a version', () => {
-    const source = readFileSync(new URL('./effective-date-observation.ts', import.meta.url), 'utf8');
+    const source = readFileSync(
+      new URL('./effective-date-observation.ts', import.meta.url),
+      'utf8',
+    );
     expect(source).toContain('isEffectiveDate');
     expect(source).not.toContain('resolveEffectiveAsOf');
     expect(source).not.toContain('selectEffectiveVersion');

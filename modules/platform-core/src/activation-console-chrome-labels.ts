@@ -19,8 +19,7 @@ export function activationConsoleChromeLabels(): ActivationConsoleChromeLabels {
   return {
     status: 'labels',
     title: 'Activation console',
-    intro:
-      'States come from the supplied snapshot. A request does not activate a module.',
+    intro: 'States come from the supplied snapshot. A request does not activate a module.',
     refresh: 'Refresh activation snapshot',
     emptyTarget: 'Choose a target state',
     submit: 'Request transition',

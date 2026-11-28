@@ -17,17 +17,21 @@ function snapshot(
 ): ActivationConsoleSnapshotV1 {
   return {
     tenantId,
-    modules: [{
-      moduleId,
-      currentState,
-      allowedTransitions: [{
-        targetState: 'simulated',
-        permitted: true,
-        reasons: [],
-        requiredApprovals: [],
-        requiredEvidence: [],
-      }],
-    }],
+    modules: [
+      {
+        moduleId,
+        currentState,
+        allowedTransitions: [
+          {
+            targetState: 'simulated',
+            permitted: true,
+            reasons: [],
+            requiredApprovals: [],
+            requiredEvidence: [],
+          },
+        ],
+      },
+    ],
   };
 }
 
@@ -53,11 +57,14 @@ describe('projectActivationConsoleRefreshRefusalV1', () => {
 
   it('treats a throwing outcome as refresh-unavailable', () => {
     const previous = snapshot(BOUND);
-    const outcome = new Proxy({}, {
-      get() {
-        throw new Error('DO-NOT-LEAK-SYNTHETIC-PKG24');
+    const outcome = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error('DO-NOT-LEAK-SYNTHETIC-PKG24');
+        },
       },
-    });
+    );
     const result = projectActivationConsoleRefreshRefusalV1(BOUND, previous, outcome);
     expect(result.status).toBe('retained');
     if (result.status !== 'retained') {
@@ -132,21 +139,24 @@ describe('projectActivationConsoleRefreshRefusalV1', () => {
     expect(previous.modules[0]?.currentState).toBe('scaffolded');
   });
 
-  it.each(['', '   '])('rejects blank bound tenant %j before reading the outcome', (boundTenantId) => {
-    const previous = snapshot(BOUND);
-    const result = projectActivationConsoleRefreshRefusalV1(boundTenantId, previous, {
-      outcome: 'resolved',
-      snapshot: snapshot(FOREIGN_TENANT, FOREIGN_MODULE),
-      error: FIXTURE_SENTENCE,
-    });
-    expect(result.status).toBe('retained');
-    if (result.status !== 'retained') {
-      return;
-    }
-    expect(result.code).toBe('tenant-mismatch');
-    const encoded = JSON.stringify(result);
-    expect(encoded).not.toContain(FOREIGN_TENANT);
-    expect(encoded).not.toContain(FOREIGN_MODULE);
-    expect(encoded).not.toContain(FIXTURE_SENTENCE);
-  });
+  it.each(['', '   '])(
+    'rejects blank bound tenant %j before reading the outcome',
+    (boundTenantId) => {
+      const previous = snapshot(BOUND);
+      const result = projectActivationConsoleRefreshRefusalV1(boundTenantId, previous, {
+        outcome: 'resolved',
+        snapshot: snapshot(FOREIGN_TENANT, FOREIGN_MODULE),
+        error: FIXTURE_SENTENCE,
+      });
+      expect(result.status).toBe('retained');
+      if (result.status !== 'retained') {
+        return;
+      }
+      expect(result.code).toBe('tenant-mismatch');
+      const encoded = JSON.stringify(result);
+      expect(encoded).not.toContain(FOREIGN_TENANT);
+      expect(encoded).not.toContain(FOREIGN_MODULE);
+      expect(encoded).not.toContain(FIXTURE_SENTENCE);
+    },
+  );
 });

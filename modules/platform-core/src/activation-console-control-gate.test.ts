@@ -9,8 +9,14 @@ import {
 const refreshText = 'Refresh the activation snapshot before another request.';
 const unavailableText = 'This transition is unavailable. Refresh the snapshot for current choices.';
 
-function row(targetState: string, permitted: boolean, reasons: readonly string[] = []): ActivationConsoleControlTransitionV1 {
-  return { targetState, permitted, reasons } as ActivationConsoleControlTransitionV1 & { reasons: readonly string[] };
+function row(
+  targetState: string,
+  permitted: boolean,
+  reasons: readonly string[] = [],
+): ActivationConsoleControlTransitionV1 {
+  return { targetState, permitted, reasons } as ActivationConsoleControlTransitionV1 & {
+    reasons: readonly string[];
+  };
 }
 
 function freeze(value: unknown): void {
@@ -36,12 +42,17 @@ describe('activation control gate', () => {
     freeze(frozen);
     expect(seed(frozen)).toEqual(result);
     expect(seed([row('pilot', false), row('shadow', false)])).toEqual({
-      target: '', evidence: '', approvals: '',
+      target: '',
+      evidence: '',
+      approvals: '',
     });
   });
 
   it('does not treat an inherited permitted flag as the seed', () => {
-    const entry: Record<string, unknown> = Object.create({ permitted: true, reasons: ['inherited-reason'] });
+    const entry: Record<string, unknown> = Object.create({
+      permitted: true,
+      reasons: ['inherited-reason'],
+    });
     entry['targetState'] = 'active';
     const result = seed([entry] as unknown as readonly ActivationConsoleControlTransitionV1[]);
     expect(result.target).toBe('');
@@ -57,7 +68,11 @@ describe('activation control gate', () => {
     const before = structuredClone(input);
     const result = submit(input);
     expect(input).toEqual(before);
-    expect(result).toEqual({ status: 'blocked', code: 'refresh-required', publicText: refreshText });
+    expect(result).toEqual({
+      status: 'blocked',
+      code: 'refresh-required',
+      publicText: refreshText,
+    });
     expect(JSON.stringify(result)).not.toContain('do-not-leak');
     expect(result).not.toHaveProperty('targetState');
   });
@@ -65,19 +80,36 @@ describe('activation control gate', () => {
   it('blocks a missing, blank, or unpermitted target when refresh is not required', () => {
     const transitions = [row('scaffolded', false, ['preview-reason'])];
     expect(submit({ requiresRefresh: false, selectedTarget: '', transitions })).toEqual({
-      status: 'blocked', code: 'unavailable', publicText: unavailableText,
+      status: 'blocked',
+      code: 'unavailable',
+      publicText: unavailableText,
     });
     expect(submit({ requiresRefresh: false, selectedTarget: '   ', transitions })).toEqual({
-      status: 'blocked', code: 'unavailable', publicText: unavailableText,
+      status: 'blocked',
+      code: 'unavailable',
+      publicText: unavailableText,
     });
     expect(submit({ requiresRefresh: false, selectedTarget: 'missing', transitions })).toEqual({
-      status: 'blocked', code: 'unavailable', publicText: unavailableText,
+      status: 'blocked',
+      code: 'unavailable',
+      publicText: unavailableText,
     });
     const refused = submit({ requiresRefresh: false, selectedTarget: 'scaffolded', transitions });
-    expect(refused).toEqual({ status: 'blocked', code: 'unavailable', publicText: unavailableText });
+    expect(refused).toEqual({
+      status: 'blocked',
+      code: 'unavailable',
+      publicText: unavailableText,
+    });
     expect(JSON.stringify(refused)).not.toContain('preview-reason');
-    const omitted = { requiresRefresh: false, transitions } as unknown as ActivationConsoleControlSubmitV1;
-    expect(submit(omitted)).toEqual({ status: 'blocked', code: 'unavailable', publicText: unavailableText });
+    const omitted = {
+      requiresRefresh: false,
+      transitions,
+    } as unknown as ActivationConsoleControlSubmitV1;
+    expect(submit(omitted)).toEqual({
+      status: 'blocked',
+      code: 'unavailable',
+      publicText: unavailableText,
+    });
   });
 
   it('returns selectable for a permitted target and does not dispatch or check evidence', () => {
@@ -118,7 +150,8 @@ describe('activation control gate', () => {
     expect(badPermitted).toEqual({ status: 'blocked', code: 'invalid-control' });
     expect(JSON.stringify(badPermitted)).not.toContain('do-not-leak');
     expect(submit(null as unknown as ActivationConsoleControlSubmitV1)).toEqual({
-      status: 'blocked', code: 'invalid-control',
+      status: 'blocked',
+      code: 'invalid-control',
     });
   });
 });

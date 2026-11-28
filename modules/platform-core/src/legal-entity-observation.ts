@@ -3,11 +3,7 @@
  * The result attaches no location.
  */
 
-import {
-  assertLegalEntityWellFormed,
-  type LegalEntity,
-  type LegalEntityType,
-} from './tenancy.js';
+import { assertLegalEntityWellFormed, type LegalEntity, type LegalEntityType } from './tenancy.js';
 
 const entityTypes: readonly LegalEntityType[] = ['PC', 'PLLC', 'LLC', 'MSO', 'other'];
 const refPattern = /^[a-z0-9][a-z0-9:._/-]{0,199}$/;

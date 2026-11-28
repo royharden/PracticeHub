@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { projectActivationConsoleStatusRegionV1 } from './activation-console-status-region.js';
 
 const INITIAL = 'Choose a module transition to request.';
-const HELP = 'Enter existing IDs, separated by commas or new lines. IDs do not establish approval or authority; the server validates every request.';
+const HELP =
+  'Enter existing IDs, separated by commas or new lines. IDs do not establish approval or authority; the server validates every request.';
 const LEAK = 'synthetic-status-do-not-replace';
 
 function project(kind: unknown, error: unknown, text: unknown) {

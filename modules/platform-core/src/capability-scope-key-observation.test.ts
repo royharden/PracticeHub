@@ -52,9 +52,9 @@ describe('observeCapabilityScopeKey', () => {
     );
     expect(capability.canonicalScopeKey(channeled)).toBe('channel=portal/payer=synthetic-payer');
     expect(capability.canonicalScopeKey(cohort)).toBe('cohort=synthetic-cohort');
-    expect(
-      capability.canonicalScopeKey(dropped as unknown as capability.CapabilityScope),
-    ).toBe('location=synthetic-location');
+    expect(capability.canonicalScopeKey(dropped as unknown as capability.CapabilityScope)).toBe(
+      'location=synthetic-location',
+    );
     const before = {
       located: Object.keys(located),
       channeled: Object.keys(channeled),
@@ -115,9 +115,9 @@ describe('observeCapabilityScopeKey', () => {
       },
     ];
     for (const entry of cases) {
-      expect(
-        capability.canonicalScopeKey(entry.scope as capability.CapabilityScope),
-      ).toBe(entry.copied);
+      expect(capability.canonicalScopeKey(entry.scope as capability.CapabilityScope)).toBe(
+        entry.copied,
+      );
       const keySpy = vi.spyOn(capability, 'canonicalScopeKey');
       const legalSpy = vi.spyOn(capability, 'isLegalCapabilityTransition');
       const before = JSON.stringify(entry.scope);

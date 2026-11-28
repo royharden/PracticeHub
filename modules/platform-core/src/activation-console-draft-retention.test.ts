@@ -59,7 +59,11 @@ describe('activation draft retention after a successful load', () => {
     { drafts: [draft(''), draft('mod-a')], submittedModuleId: null, nextModuleIds: ['mod-a'] },
     { drafts: [draft('  ')], submittedModuleId: null, nextModuleIds: ['  '] },
     { drafts: [draft('mod-a'), draft('mod-a')], submittedModuleId: null, nextModuleIds: ['mod-a'] },
-    { drafts: [{ moduleId: 'mod-a', target: 1, evidence: '', approvals: '' }], submittedModuleId: null, nextModuleIds: ['mod-a'] },
+    {
+      drafts: [{ moduleId: 'mod-a', target: 1, evidence: '', approvals: '' }],
+      submittedModuleId: null,
+      nextModuleIds: ['mod-a'],
+    },
     { drafts: [draft('mod-a')], submittedModuleId: '', nextModuleIds: ['mod-a'] },
     { drafts: [draft('mod-a')], submittedModuleId: '   ', nextModuleIds: ['mod-a'] },
     { drafts: [draft('mod-a')], submittedModuleId: 4, nextModuleIds: ['mod-a'] },

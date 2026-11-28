@@ -2,11 +2,7 @@
  * Records when the real location shape check accepts a location.
  * The result does not store a location.
  */
-import {
-  assertLocationWellFormed,
-  type Location,
-  type LocationKind,
-} from './tenancy.js';
+import { assertLocationWellFormed, type Location, type LocationKind } from './tenancy.js';
 
 const locationKinds: readonly LocationKind[] = ['physical', 'virtual'];
 
@@ -20,9 +16,7 @@ export interface LocationWellFormedRefused {
   readonly code: 'invalid-location';
 }
 
-export type LocationWellFormedObservation =
-  | LocationWellFormedObserved
-  | LocationWellFormedRefused;
+export type LocationWellFormedObservation = LocationWellFormedObserved | LocationWellFormedRefused;
 
 function refused(): LocationWellFormedRefused {
   return Object.freeze({ status: 'refused', code: 'invalid-location' });

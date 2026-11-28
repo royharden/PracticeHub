@@ -27,10 +27,7 @@ function fact(overrides: Record<string, unknown> = {}): Record<string, unknown> 
   };
 }
 
-function request(
-  providerState: unknown = 'MI',
-  facts: unknown = [],
-): ResolutionBasisRequestV1 {
+function request(providerState: unknown = 'MI', facts: unknown = []): ResolutionBasisRequestV1 {
   return { providerState, facts };
 }
 

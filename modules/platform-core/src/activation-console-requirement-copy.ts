@@ -18,9 +18,7 @@ export type ActivationConsoleRequirementListCopyV1 =
   | { readonly status: 'items'; readonly count: number };
 
 export interface ActivationConsoleRequirementTransitionCopyV1 {
-  readonly availability:
-    | 'Request available; the server must validate it.'
-    | 'Request unavailable.';
+  readonly availability: 'Request available; the server must validate it.' | 'Request unavailable.';
   readonly reasons: ActivationConsoleRequirementListCopyV1;
   readonly approvals: ActivationConsoleRequirementListCopyV1;
   readonly evidence: ActivationConsoleRequirementListCopyV1;
@@ -67,7 +65,8 @@ export function projectActivationConsoleRequirementCopyV1(
 ): ActivationConsoleRequirementCopyV1 {
   try {
     if (!isPlain(input)) return refused();
-    if (!Object.hasOwn(input, 'moduleCount') || typeof input.moduleCount !== 'number') return refused();
+    if (!Object.hasOwn(input, 'moduleCount') || typeof input.moduleCount !== 'number')
+      return refused();
     const moduleCount = input.moduleCount;
     if (!Number.isFinite(moduleCount) || moduleCount < 0) return refused();
     if (!Object.hasOwn(input, 'transitions') || !Array.isArray(input.transitions)) return refused();
@@ -76,8 +75,12 @@ export function projectActivationConsoleRequirementCopyV1(
       if (!Object.hasOwn(input.transitions, index)) return refused();
       const entry: unknown = input.transitions[index];
       if (!isPlain(entry)) return refused();
-      if (!Object.hasOwn(entry, 'permitted') || typeof entry['permitted'] !== 'boolean') return refused();
-      const reasons = stringList(Object.hasOwn(entry, 'reasons') ? entry['reasons'] : undefined, EMPTY_REASONS);
+      if (!Object.hasOwn(entry, 'permitted') || typeof entry['permitted'] !== 'boolean')
+        return refused();
+      const reasons = stringList(
+        Object.hasOwn(entry, 'reasons') ? entry['reasons'] : undefined,
+        EMPTY_REASONS,
+      );
       const approvals = stringList(
         Object.hasOwn(entry, 'requiredApprovals') ? entry['requiredApprovals'] : undefined,
         NONE_LISTED,
@@ -86,7 +89,8 @@ export function projectActivationConsoleRequirementCopyV1(
         Object.hasOwn(entry, 'requiredEvidence') ? entry['requiredEvidence'] : undefined,
         NONE_LISTED,
       );
-      if (reasons === undefined || approvals === undefined || evidence === undefined) return refused();
+      if (reasons === undefined || approvals === undefined || evidence === undefined)
+        return refused();
       projected.push({
         availability: entry['permitted'] ? AVAILABLE : UNAVAILABLE,
         reasons,

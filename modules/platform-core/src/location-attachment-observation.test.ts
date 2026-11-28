@@ -34,9 +34,10 @@ function location(overrides: Partial<Location> = {}): Location {
   } as Location;
 }
 
-function countedTenant(
-  sample: Location,
-): { readonly location: Location; readonly reads: () => number } {
+function countedTenant(sample: Location): {
+  readonly location: Location;
+  readonly reads: () => number;
+} {
   let reads = 0;
   const value: Record<string, unknown> = { ...sample };
   const tenantId = sample.tenantId;
@@ -86,11 +87,7 @@ describe('location attachment observation', () => {
   it('refuses a cross-tenant pair and a cross-entity pair without the error text', () => {
     const samples: ReadonlyArray<readonly [Location, LegalEntity, number]> = [
       [location({ tenantId: 'other-tenant' as Location['tenantId'] }), entity(), 3],
-      [
-        location({ legalEntityId: 'other-entity' as Location['legalEntityId'] }),
-        entity(),
-        2,
-      ],
+      [location({ legalEntityId: 'other-entity' as Location['legalEntityId'] }), entity(), 2],
     ];
     const results = samples.map(([place, row, reads]) => {
       expect(() => assertLocationBelongsTo(place, row)).toThrow(TenancyInvariantError);

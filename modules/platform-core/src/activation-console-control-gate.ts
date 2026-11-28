@@ -29,7 +29,11 @@ export type ActivationConsoleControlDecisionV1 =
 const refreshText = 'Refresh the activation snapshot before another request.';
 const unavailableText = 'This transition is unavailable. Refresh the snapshot for current choices.';
 
-const emptySeed = (): ActivationConsoleControlSeedV1 => ({ target: '', evidence: '', approvals: '' });
+const emptySeed = (): ActivationConsoleControlSeedV1 => ({
+  target: '',
+  evidence: '',
+  approvals: '',
+});
 
 const invalid = (): ActivationConsoleControlDecisionV1 => ({
   status: 'blocked',
@@ -78,9 +82,10 @@ export function submitActivationConsoleControlV1(
     if (!isPlain(input) || !Object.hasOwn(input, 'requiresRefresh')) return invalid();
     const requiresRefresh = input.requiresRefresh;
     if (typeof requiresRefresh !== 'boolean') return invalid();
-    if (!Object.hasOwn(input, 'selectedTarget')) return requiresRefresh
-      ? { status: 'blocked', code: 'refresh-required', publicText: refreshText }
-      : { status: 'blocked', code: 'unavailable', publicText: unavailableText };
+    if (!Object.hasOwn(input, 'selectedTarget'))
+      return requiresRefresh
+        ? { status: 'blocked', code: 'refresh-required', publicText: refreshText }
+        : { status: 'blocked', code: 'unavailable', publicText: unavailableText };
     const selectedTarget = input.selectedTarget;
     if (typeof selectedTarget !== 'string') return invalid();
     if (!Object.hasOwn(input, 'transitions') || !Array.isArray(input.transitions)) return invalid();

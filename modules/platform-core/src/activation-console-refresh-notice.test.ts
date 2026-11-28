@@ -31,7 +31,8 @@ describe('activation console refresh notice', () => {
     const result = projectActivationConsoleRefreshNoticeV1('failed');
     expect(result).toEqual({
       status: 'failed',
-      publicText: 'Snapshot refresh failed. Displayed states are unchanged; refresh before another request.',
+      publicText:
+        'Snapshot refresh failed. Displayed states are unchanged; refresh before another request.',
       error: true,
       requiresRefresh: true,
     });

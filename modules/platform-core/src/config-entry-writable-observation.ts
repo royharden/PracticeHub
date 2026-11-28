@@ -19,8 +19,7 @@ export interface ConfigEntryWritableRefusedV1 {
 }
 
 export type ConfigEntryWritableObservationV1 =
-  | ConfigEntryWritableObservedV1
-  | ConfigEntryWritableRefusedV1;
+  ConfigEntryWritableObservedV1 | ConfigEntryWritableRefusedV1;
 
 export interface ConfigEntryWritableRequestV1 {
   readonly entry: unknown;
@@ -56,8 +55,11 @@ function isInstant(value: string): boolean {
   const lastDay = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
   return (
     lastDay !== undefined &&
-    day >= 1 && day <= lastDay &&
-    hour <= 23 && minute <= 59 && second <= 59
+    day >= 1 &&
+    day <= lastDay &&
+    hour <= 23 &&
+    minute <= 59 &&
+    second <= 59
   );
 }
 

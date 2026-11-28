@@ -174,7 +174,12 @@ describe('observeConfigEntryWritable', () => {
     ['Map', new Map([['kind', 'synthetic']])],
     ['Set', new Set(['synthetic'])],
     ['RegExp', /synthetic/],
-    ['class instance', new (class SyntheticValue { kind = 'synthetic'; })()],
+    [
+      'class instance',
+      new (class SyntheticValue {
+        kind = 'synthetic';
+      })(),
+    ],
   ])('refuses a non-plain %s value before the real helper', (_label, value) => {
     // Regression: r1 admitted every non-array object and reported these writable.
     const writeSpy = vi.spyOn(config, 'assertConfigEntryWritable');
@@ -194,12 +199,18 @@ describe('observeConfigEntryWritable', () => {
   it.each([
     ['ordinary', { kind: 'synthetic' }],
     ['frozen ordinary', Object.freeze({ kind: 'synthetic' })],
-    ['null prototype', Object.assign(Object.create(null) as Record<string, unknown>, { kind: 'synthetic' })],
+    [
+      'null prototype',
+      Object.assign(Object.create(null) as Record<string, unknown>, { kind: 'synthetic' }),
+    ],
   ])('keeps the %s plain-object value writable', (_label, value) => {
     const candidate = Object.freeze(entry({ value }));
     const writeSpy = vi.spyOn(config, 'assertConfigEntryWritable');
     try {
-      expect(observeConfigEntryWritable(request(candidate))).toEqual({ status: 'observed', writable: true });
+      expect(observeConfigEntryWritable(request(candidate))).toEqual({
+        status: 'observed',
+        writable: true,
+      });
       expect(writeSpy).toHaveBeenCalledExactlyOnceWith(candidate);
       expect(candidate.value).toBe(value);
     } finally {
@@ -248,10 +259,15 @@ describe('observeConfigEntryWritable', () => {
     '2026-01-01T00:00:00.123Z',
     '2026-12-31T23:59:59.000Z',
   ])('keeps the valid UTC instant %s writable without mutation', (changedAt) => {
-    const candidate = Object.freeze(entry({ value: Object.freeze({ kind: 'synthetic' }), changedAt }));
+    const candidate = Object.freeze(
+      entry({ value: Object.freeze({ kind: 'synthetic' }), changedAt }),
+    );
     const writeSpy = vi.spyOn(config, 'assertConfigEntryWritable');
     try {
-      expect(observeConfigEntryWritable(request(candidate))).toEqual({ status: 'observed', writable: true });
+      expect(observeConfigEntryWritable(request(candidate))).toEqual({
+        status: 'observed',
+        writable: true,
+      });
       expect(writeSpy).toHaveBeenCalledExactlyOnceWith(candidate);
       expect(candidate.changedAt).toBe(changedAt);
     } finally {

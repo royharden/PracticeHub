@@ -48,5 +48,8 @@ export function observeEffectiveVersion(input: unknown): EffectiveVersionObserva
   const versions = parseVersions(input['versions']);
   if (versions === null) return refused();
   const selected = selectEffectiveVersion(versions, asOf);
-  return Object.freeze({ status: 'observed', version: selected === undefined ? null : selected.version });
+  return Object.freeze({
+    status: 'observed',
+    version: selected === undefined ? null : selected.version,
+  });
 }

@@ -53,7 +53,11 @@ function readDraft(value: unknown): ActivationDraft | undefined {
 
 /** Keep unsent drafts after one successful snapshot load. This does not load or submit. */
 export function retainActivationDrafts(input: unknown): ActivationDraftRetention {
-  if (!isRecord(input) || !Array.isArray(input['drafts']) || !Array.isArray(input['nextModuleIds'])) {
+  if (
+    !isRecord(input) ||
+    !Array.isArray(input['drafts']) ||
+    !Array.isArray(input['nextModuleIds'])
+  ) {
     return refused;
   }
   const submitted = input['submittedModuleId'];

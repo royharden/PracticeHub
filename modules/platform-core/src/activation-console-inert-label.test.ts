@@ -36,11 +36,9 @@ describe('projectActivationConsoleInertLabelV1', () => {
   it('returns catalog text unchanged when it has 1 to 200 code points and is not blank', () => {
     const text = ` ${'a'.repeat(198)} `;
     expect([...text].length).toBe(200);
-    const result = admitted(project(
-      ['kept'],
-      { [MODULE_ID]: text },
-      { [TARGET_STATE]: 'Simulated' },
-    ));
+    const result = admitted(
+      project(['kept'], { [MODULE_ID]: text }, { [TARGET_STATE]: 'Simulated' }),
+    );
     expect(result.moduleLabel).toEqual({ status: 'labelled', text });
     expect(result.targetStateLabel).toEqual({ status: 'labelled', text: 'Simulated' });
     expect(text.trim()).not.toBe(text);
@@ -73,11 +71,7 @@ describe('projectActivationConsoleInertLabelV1', () => {
   });
 
   it('can label one field while the other stays unlabelled', () => {
-    const result = admitted(project(
-      ['kept'],
-      { [MODULE_ID]: 'Visible demo' },
-      {},
-    ));
+    const result = admitted(project(['kept'], { [MODULE_ID]: 'Visible demo' }, {}));
     expect(result.moduleLabel).toEqual({ status: 'labelled', text: 'Visible demo' });
     expect(result.targetStateLabel).toEqual({ status: 'unlabelled' });
     expect(JSON.stringify(result)).not.toContain(MODULE_ID);
@@ -85,11 +79,9 @@ describe('projectActivationConsoleInertLabelV1', () => {
 
   it('copies reasons as inert text and refuses the whole projection when one exceeds 500 code points', () => {
     const exact = 'r'.repeat(500);
-    const admittedResult = admitted(project(
-      ['', exact],
-      { [MODULE_ID]: SAMPLE },
-      { [TARGET_STATE]: SAMPLE },
-    ));
+    const admittedResult = admitted(
+      project(['', exact], { [MODULE_ID]: SAMPLE }, { [TARGET_STATE]: SAMPLE }),
+    );
     expect(admittedResult.reasons).toEqual([
       { text: '', inert: true },
       { text: exact, inert: true },
@@ -132,13 +124,15 @@ describe('projectActivationConsoleInertLabelV1', () => {
   it('round-trips the 67-character ACSC-011 sample and records that markup is not interpreted', () => {
     expect(SAMPLE.length).toBe(67);
     expect([...SAMPLE].length).toBe(67);
-    const result = admitted(project(
-      [SAMPLE],
-      { [FIXTURE_MODULE]: SAMPLE },
-      { [FIXTURE_STATE]: SAMPLE },
-      FIXTURE_MODULE,
-      FIXTURE_STATE,
-    ));
+    const result = admitted(
+      project(
+        [SAMPLE],
+        { [FIXTURE_MODULE]: SAMPLE },
+        { [FIXTURE_STATE]: SAMPLE },
+        FIXTURE_MODULE,
+        FIXTURE_STATE,
+      ),
+    );
     expect(result).toEqual({
       moduleLabel: { status: 'labelled', text: SAMPLE },
       targetStateLabel: { status: 'labelled', text: SAMPLE },
@@ -185,19 +179,15 @@ describe('projectActivationConsoleInertLabelV1', () => {
     expect(emoji.length).toBe(2);
     expect([...emoji].length).toBe(1);
     const twoHundred = emoji.repeat(200);
-    const labelled = admitted(project(
-      [emoji.repeat(500)],
-      { [MODULE_ID]: twoHundred },
-      { [TARGET_STATE]: twoHundred },
-    ));
+    const labelled = admitted(
+      project([emoji.repeat(500)], { [MODULE_ID]: twoHundred }, { [TARGET_STATE]: twoHundred }),
+    );
     expect(labelled.moduleLabel).toEqual({ status: 'labelled', text: twoHundred });
     expect(labelled.reasons).toEqual([{ text: emoji.repeat(500), inert: true }]);
 
-    const overLabel = admitted(project(
-      ['kept'],
-      { [MODULE_ID]: emoji.repeat(201) },
-      { [TARGET_STATE]: 'ok' },
-    ));
+    const overLabel = admitted(
+      project(['kept'], { [MODULE_ID]: emoji.repeat(201) }, { [TARGET_STATE]: 'ok' }),
+    );
     expect(overLabel.moduleLabel).toEqual({ status: 'unlabelled' });
 
     const overReason = project([emoji.repeat(501)], { [MODULE_ID]: 'Visible demo' });
@@ -217,14 +207,17 @@ describe('projectActivationConsoleInertLabelV1', () => {
   });
 
   it('returns unlabelled when reading a catalog value throws and does not copy the error text', () => {
-    const moduleLabels = new Proxy({ [MODULE_ID]: 'unused' }, {
-      get(target, prop, receiver) {
-        if (prop === MODULE_ID) {
-          throw new Error(SAMPLE);
-        }
-        return Reflect.get(target, prop, receiver);
+    const moduleLabels = new Proxy(
+      { [MODULE_ID]: 'unused' },
+      {
+        get(target, prop, receiver) {
+          if (prop === MODULE_ID) {
+            throw new Error(SAMPLE);
+          }
+          return Reflect.get(target, prop, receiver);
+        },
       },
-    }) as Record<string, unknown>;
+    ) as Record<string, unknown>;
     const result = admitted(project(['kept'], moduleLabels, { [TARGET_STATE]: 'Simulated' }));
     expect(result.moduleLabel).toEqual({ status: 'unlabelled' });
     expect(result.targetStateLabel).toEqual({ status: 'labelled', text: 'Simulated' });
@@ -234,14 +227,17 @@ describe('projectActivationConsoleInertLabelV1', () => {
   });
 
   it('does not read catalogs when a reason already refuses the projection', () => {
-    const moduleLabels = new Proxy({}, {
-      get() {
-        throw new Error(SAMPLE);
+    const moduleLabels = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error(SAMPLE);
+        },
+        has() {
+          throw new Error(SAMPLE);
+        },
       },
-      has() {
-        throw new Error(SAMPLE);
-      },
-    }) as Record<string, unknown>;
+    ) as Record<string, unknown>;
     const result = project(['z'.repeat(501)], moduleLabels, moduleLabels);
     expect(result).toEqual({ status: 'refused', code: 'reason-too-long' });
     expect(JSON.stringify(result)).not.toContain(SAMPLE);

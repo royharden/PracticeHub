@@ -17,9 +17,7 @@ export interface ActivationRefreshResolvedV1 {
   readonly snapshot: ActivationConsoleSnapshotV1;
 }
 
-export type ActivationRefreshOutcomeV1 =
-  | ActivationRefreshRejectedV1
-  | ActivationRefreshResolvedV1;
+export type ActivationRefreshOutcomeV1 = ActivationRefreshRejectedV1 | ActivationRefreshResolvedV1;
 
 export interface ActivationRefreshRetainedV1 {
   readonly status: 'retained';
@@ -34,8 +32,7 @@ export interface ActivationRefreshAdmittedV1 {
 }
 
 export type ActivationRefreshProjectionV1 =
-  | ActivationRefreshRetainedV1
-  | ActivationRefreshAdmittedV1;
+  ActivationRefreshRetainedV1 | ActivationRefreshAdmittedV1;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -54,13 +51,15 @@ function stringList(value: unknown): readonly string[] | undefined {
 
 function copySnapshot(snapshot: ActivationConsoleSnapshotV1): ActivationConsoleSnapshotV1 {
   const modules = snapshot.modules.map((module) => {
-    const allowedTransitions = module.allowedTransitions.map((transition) => Object.freeze({
-      targetState: transition.targetState,
-      permitted: transition.permitted,
-      reasons: Object.freeze([...transition.reasons]),
-      requiredApprovals: Object.freeze([...transition.requiredApprovals]),
-      requiredEvidence: Object.freeze([...transition.requiredEvidence]),
-    }));
+    const allowedTransitions = module.allowedTransitions.map((transition) =>
+      Object.freeze({
+        targetState: transition.targetState,
+        permitted: transition.permitted,
+        reasons: Object.freeze([...transition.reasons]),
+        requiredApprovals: Object.freeze([...transition.requiredApprovals]),
+        requiredEvidence: Object.freeze([...transition.requiredEvidence]),
+      }),
+    );
     return Object.freeze({
       moduleId: module.moduleId,
       currentState: module.currentState,
@@ -92,35 +91,50 @@ function copyResolved(snapshot: Record<string, unknown>): ActivationConsoleSnaps
   }
   const modules = [];
   for (const module of modulesValue) {
-    if (!isRecord(module) || typeof module['moduleId'] !== 'string' ||
-        typeof module['currentState'] !== 'string' || !Array.isArray(module['allowedTransitions'])) {
+    if (
+      !isRecord(module) ||
+      typeof module['moduleId'] !== 'string' ||
+      typeof module['currentState'] !== 'string' ||
+      !Array.isArray(module['allowedTransitions'])
+    ) {
       return undefined;
     }
     const allowedTransitions = [];
     for (const transition of module['allowedTransitions']) {
-      if (!isRecord(transition) || typeof transition['targetState'] !== 'string' ||
-          typeof transition['permitted'] !== 'boolean') {
+      if (
+        !isRecord(transition) ||
+        typeof transition['targetState'] !== 'string' ||
+        typeof transition['permitted'] !== 'boolean'
+      ) {
         return undefined;
       }
       const reasons = stringList(transition['reasons']);
       const requiredApprovals = stringList(transition['requiredApprovals']);
       const requiredEvidence = stringList(transition['requiredEvidence']);
-      if (reasons === undefined || requiredApprovals === undefined || requiredEvidence === undefined) {
+      if (
+        reasons === undefined ||
+        requiredApprovals === undefined ||
+        requiredEvidence === undefined
+      ) {
         return undefined;
       }
-      allowedTransitions.push(Object.freeze({
-        targetState: transition['targetState'],
-        permitted: transition['permitted'],
-        reasons,
-        requiredApprovals,
-        requiredEvidence,
-      }));
+      allowedTransitions.push(
+        Object.freeze({
+          targetState: transition['targetState'],
+          permitted: transition['permitted'],
+          reasons,
+          requiredApprovals,
+          requiredEvidence,
+        }),
+      );
     }
-    modules.push(Object.freeze({
-      moduleId: module['moduleId'],
-      currentState: module['currentState'],
-      allowedTransitions: Object.freeze(allowedTransitions),
-    }));
+    modules.push(
+      Object.freeze({
+        moduleId: module['moduleId'],
+        currentState: module['currentState'],
+        allowedTransitions: Object.freeze(allowedTransitions),
+      }),
+    );
   }
   return Object.freeze({
     tenantId: snapshot['tenantId'],

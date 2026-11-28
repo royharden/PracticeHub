@@ -18,7 +18,10 @@ describe('effective-version observation', () => {
   });
 
   it('calls selectEffectiveVersion and does not copy the filter', () => {
-    const source = readFileSync(new URL('./effective-version-observation.ts', import.meta.url), 'utf8');
+    const source = readFileSync(
+      new URL('./effective-version-observation.ts', import.meta.url),
+      'utf8',
+    );
     expect(source).toContain('selectEffectiveVersion');
     expect(source).toContain('isEffectiveDate');
     expect(source).not.toContain('resolveEffectiveAsOf');
@@ -68,7 +71,10 @@ describe('effective-version observation', () => {
     expect(selectEffectiveVersion([], '2026-03-01')).toBeUndefined();
     expect(selectEffectiveVersion(future, '2026-03-01')).toBeUndefined();
     const selector = vi.spyOn(dating, 'selectEffectiveVersion');
-    expect(observeEffectiveVersion(ask([], '2026-03-01'))).toEqual({ status: 'observed', version: null });
+    expect(observeEffectiveVersion(ask([], '2026-03-01'))).toEqual({
+      status: 'observed',
+      version: null,
+    });
     expect(observeEffectiveVersion(ask(future, '2026-03-01'))).toEqual({
       status: 'observed',
       version: null,

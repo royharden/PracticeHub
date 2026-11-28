@@ -139,15 +139,21 @@ describe('activation requirement copy', () => {
     expectRefused({ moduleCount: 1, transitions: [transition(true, hole)] });
     expectRefused({
       moduleCount: 1,
-      transitions: [{ permitted: true, reasons: 'do-not-leak', requiredApprovals: [], requiredEvidence: [] }],
+      transitions: [
+        { permitted: true, reasons: 'do-not-leak', requiredApprovals: [], requiredEvidence: [] },
+      ],
     });
     expectRefused({
       moduleCount: 1,
-      transitions: [{ permitted: false, reasons: [], requiredApprovals: null, requiredEvidence: [] }],
+      transitions: [
+        { permitted: false, reasons: [], requiredApprovals: null, requiredEvidence: [] },
+      ],
     });
     expectRefused({
       moduleCount: 1,
-      transitions: [{ permitted: false, reasons: [], requiredApprovals: [], requiredEvidence: { length: 1 } }],
+      transitions: [
+        { permitted: false, reasons: [], requiredApprovals: [], requiredEvidence: { length: 1 } },
+      ],
     });
     const inherited = Object.create({
       permitted: true,

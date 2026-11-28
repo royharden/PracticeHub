@@ -50,7 +50,9 @@ function sideLabel(fact: jurisdiction.LocationFact | undefined): string {
 export function observeLocationDivergence(input: unknown): LocationDivergenceObservation {
   if (!Array.isArray(input) || input.some(refusesBeforeCall)) return refused;
   try {
-    const divergence = jurisdiction.locationDivergence(input as readonly jurisdiction.LocationFact[]);
+    const divergence = jurisdiction.locationDivergence(
+      input as readonly jurisdiction.LocationFact[],
+    );
     return Object.freeze({
       status: 'observed',
       diverged: divergence.diverged,

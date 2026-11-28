@@ -15,8 +15,14 @@ describe('activation console display escape', () => {
       status: 'escaped',
       text: '&amp; &lt; &gt; &quot; &#39;',
     });
-    expect(escapeActivationConsoleDisplayTextV1('&amp;')).toEqual({ status: 'escaped', text: '&amp;amp;' });
-    expect(escapeActivationConsoleDisplayTextV1('&lt;')).toEqual({ status: 'escaped', text: '&amp;lt;' });
+    expect(escapeActivationConsoleDisplayTextV1('&amp;')).toEqual({
+      status: 'escaped',
+      text: '&amp;amp;',
+    });
+    expect(escapeActivationConsoleDisplayTextV1('&lt;')).toEqual({
+      status: 'escaped',
+      text: '&amp;lt;',
+    });
   });
 
   it('escapes the 67-character sample without a raw less-than or greater-than', () => {

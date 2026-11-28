@@ -20,9 +20,7 @@ export interface ResolutionBasisRefusedV1 {
   readonly code: 'invalid-basis';
 }
 
-export type ResolutionBasisObservationV1 =
-  | ResolutionBasisObservedV1
-  | ResolutionBasisRefusedV1;
+export type ResolutionBasisObservationV1 = ResolutionBasisObservedV1 | ResolutionBasisRefusedV1;
 
 export interface ResolutionBasisRequestV1 {
   readonly providerState: unknown;

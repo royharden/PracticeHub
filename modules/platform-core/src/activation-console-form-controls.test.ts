@@ -5,10 +5,20 @@ import {
   type ActivationConsoleFormTransitionV1,
 } from './activation-console-form-controls.js';
 
-function row(targetState: string, permitted: boolean,
-  requiredEvidence: readonly string[] = [], requiredApprovals: readonly string[] = [],
-  reasons: readonly string[] = []): ActivationConsoleFormTransitionV1 {
-  return { targetState, permitted, requiredEvidence, requiredApprovals, reasons } as ActivationConsoleFormTransitionV1;
+function row(
+  targetState: string,
+  permitted: boolean,
+  requiredEvidence: readonly string[] = [],
+  requiredApprovals: readonly string[] = [],
+  reasons: readonly string[] = [],
+): ActivationConsoleFormTransitionV1 {
+  return {
+    targetState,
+    permitted,
+    requiredEvidence,
+    requiredApprovals,
+    reasons,
+  } as ActivationConsoleFormTransitionV1;
 }
 
 function freeze(value: unknown): void {
@@ -56,11 +66,15 @@ describe('activation form controls', () => {
     const selected = input.transitions[1];
     if (selected === undefined) throw new Error('expected the selected transition');
     (selected as { targetState: string }).targetState = 'mutated';
-    expect(result).toEqual(project({ ...input, transitions: before.transitions, draftTarget: 'scaffolded' }));
+    expect(result).toEqual(
+      project({ ...input, transitions: before.transitions, draftTarget: 'scaffolded' }),
+    );
   });
 
   it('disables the select and returns no options when the list is empty or none are permitted', () => {
-    expect(project({ draftTarget: '', requiresRefresh: false, busy: false, transitions: [] })).toEqual({
+    expect(
+      project({ draftTarget: '', requiresRefresh: false, busy: false, transitions: [] }),
+    ).toEqual({
       status: 'projected',
       selectDisabled: true,
       options: [],
@@ -88,7 +102,9 @@ describe('activation form controls', () => {
 
   it('requires neither list for an unmatched target and lets refresh and busy disable different controls', () => {
     const transitions = [row('scaffolded', true, ['needed'], ['approval'])];
-    expect(project({ draftTarget: 'missing', requiresRefresh: false, busy: false, transitions })).toEqual({
+    expect(
+      project({ draftTarget: 'missing', requiresRefresh: false, busy: false, transitions }),
+    ).toEqual({
       status: 'projected',
       selectDisabled: false,
       options: [{ targetState: 'scaffolded', disabled: false }],
@@ -97,12 +113,22 @@ describe('activation form controls', () => {
       submitDisabled: true,
       fieldsetDisabled: false,
     });
-    const refresh = project({ draftTarget: 'scaffolded', requiresRefresh: true, busy: false, transitions });
+    const refresh = project({
+      draftTarget: 'scaffolded',
+      requiresRefresh: true,
+      busy: false,
+      transitions,
+    });
     expect(refresh.status).toBe('projected');
     if (refresh.status !== 'projected') throw new Error('expected projected');
     expect(refresh.submitDisabled).toBe(true);
     expect(refresh.fieldsetDisabled).toBe(false);
-    const busy = project({ draftTarget: 'scaffolded', requiresRefresh: false, busy: true, transitions });
+    const busy = project({
+      draftTarget: 'scaffolded',
+      requiresRefresh: false,
+      busy: true,
+      transitions,
+    });
     if (busy.status !== 'projected') throw new Error('expected projected');
     expect(busy.submitDisabled).toBe(false);
     expect(busy.fieldsetDisabled).toBe(true);
@@ -118,9 +144,18 @@ describe('activation form controls', () => {
     for (const bad of [
       { ...base, requiresRefresh: 'true', reasons: ['do-not-leak'] },
       { ...base, busy: 1, reasons: ['do-not-leak'] },
-      { ...base, transitions: [{ targetState: 'scaffolded', permitted: 'yes', reasons: ['do-not-leak'] }] },
-      { ...base, transitions: [{ targetState: 'scaffolded', permitted: true, requiredEvidence: 'needed' }] },
-      { ...base, transitions: [{ targetState: 'scaffolded', permitted: true, requiredApprovals: 'needed' }] },
+      {
+        ...base,
+        transitions: [{ targetState: 'scaffolded', permitted: 'yes', reasons: ['do-not-leak'] }],
+      },
+      {
+        ...base,
+        transitions: [{ targetState: 'scaffolded', permitted: true, requiredEvidence: 'needed' }],
+      },
+      {
+        ...base,
+        transitions: [{ targetState: 'scaffolded', permitted: true, requiredApprovals: 'needed' }],
+      },
       null,
     ]) {
       const result = project(bad as unknown as ActivationConsoleFormControlsInputV1);
@@ -131,7 +166,10 @@ describe('activation form controls', () => {
   });
 
   it('does not read an inherited permitted flag as a projected option', () => {
-    const entry: Record<string, unknown> = Object.create({ permitted: true, reasons: ['inherited-reason'] });
+    const entry: Record<string, unknown> = Object.create({
+      permitted: true,
+      reasons: ['inherited-reason'],
+    });
     entry['targetState'] = 'active';
     const result = project({
       draftTarget: 'active',

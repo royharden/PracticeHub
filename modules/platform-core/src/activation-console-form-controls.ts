@@ -57,9 +57,11 @@ export function projectActivationConsoleFormControlsV1(
 ): ActivationConsoleFormControlsV1 {
   try {
     if (!isPlain(input)) return refused();
-    if (!Object.hasOwn(input, 'requiresRefresh') || typeof input.requiresRefresh !== 'boolean') return refused();
+    if (!Object.hasOwn(input, 'requiresRefresh') || typeof input.requiresRefresh !== 'boolean')
+      return refused();
     if (!Object.hasOwn(input, 'busy') || typeof input.busy !== 'boolean') return refused();
-    if (!Object.hasOwn(input, 'draftTarget') || typeof input.draftTarget !== 'string') return refused();
+    if (!Object.hasOwn(input, 'draftTarget') || typeof input.draftTarget !== 'string')
+      return refused();
     if (!Object.hasOwn(input, 'transitions') || !Array.isArray(input.transitions)) return refused();
     const options: ActivationConsoleFormOptionV1[] = [];
     let matched = false;

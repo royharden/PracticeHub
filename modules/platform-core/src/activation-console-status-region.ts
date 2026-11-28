@@ -20,8 +20,7 @@ export interface ActivationStatusRegionRefusedV1 {
 }
 
 export type ActivationStatusRegionV1 =
-  | ActivationStatusRegionProjectedV1
-  | ActivationStatusRegionRefusedV1;
+  ActivationStatusRegionProjectedV1 | ActivationStatusRegionRefusedV1;
 
 function refused(): ActivationStatusRegionRefusedV1 {
   return Object.freeze({ status: 'refused', code: 'invalid-region' });

@@ -20,8 +20,7 @@ export interface CapabilityTransitionRefused {
 }
 
 export type CapabilityTransitionObservation =
-  | CapabilityTransitionObserved
-  | CapabilityTransitionRefused;
+  CapabilityTransitionObserved | CapabilityTransitionRefused;
 
 function refused(): CapabilityTransitionRefused {
   return Object.freeze({ status: 'refused', code: 'invalid-transition' });

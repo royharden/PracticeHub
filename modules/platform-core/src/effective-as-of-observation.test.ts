@@ -10,7 +10,10 @@ describe('effective as-of observation', () => {
   });
 
   it('calls resolveEffectiveAsOf for a supplied calendar date', () => {
-    const source = readFileSync(new URL('./effective-as-of-observation.ts', import.meta.url), 'utf8');
+    const source = readFileSync(
+      new URL('./effective-as-of-observation.ts', import.meta.url),
+      'utf8',
+    );
     expect(source).toContain('resolveEffectiveAsOf');
     expect(source).not.toContain('isEffectiveDate');
     expect(source).not.toContain('selectEffectiveVersion');

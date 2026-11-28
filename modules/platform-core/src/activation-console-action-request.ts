@@ -28,10 +28,12 @@ export type ActivationConsoleActionRequestV1 =
 
 const notStaged = (): ActivationConsoleActionRequestV1 => ({
   status: 'not-staged',
-  reasons: [{
-    code: activationConsoleActionUnreadableCode,
-    message: activationConsoleActionUnreadableCode,
-  }],
+  reasons: [
+    {
+      code: activationConsoleActionUnreadableCode,
+      message: activationConsoleActionUnreadableCode,
+    },
+  ],
 });
 
 function isPlain(value: unknown): value is Record<string, unknown> {
@@ -127,11 +129,20 @@ function stagePrepared(record: Record<string, unknown>): ActivationConsoleAction
   const reviewRef = copyOptional(requestRecord, 'reviewRef');
   const reason = copyOptional(requestRecord, 'reason');
   const targetRaw = copyOptional(requestRecord, 'targetCapabilityId');
-  if (!bounded(tenantId) || !isCapabilityId(capabilityId) || scope === undefined ||
-      !isState(fromState) || !isState(toState) || !bounded(initiatorRef) ||
-      approvals === undefined || evidenceRefs === undefined ||
-      rollbackRef === null || reviewRef === null || reason === null ||
-      (targetRaw !== undefined && (targetRaw === null || !isCapabilityId(targetRaw)))) {
+  if (
+    !bounded(tenantId) ||
+    !isCapabilityId(capabilityId) ||
+    scope === undefined ||
+    !isState(fromState) ||
+    !isState(toState) ||
+    !bounded(initiatorRef) ||
+    approvals === undefined ||
+    evidenceRefs === undefined ||
+    rollbackRef === null ||
+    reviewRef === null ||
+    reason === null ||
+    (targetRaw !== undefined && (targetRaw === null || !isCapabilityId(targetRaw)))
+  ) {
     return notStaged();
   }
   const targetCapabilityId = targetRaw === undefined ? undefined : targetRaw;

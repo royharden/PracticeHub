@@ -27,17 +27,22 @@ export interface ActivationOutcomeInvalidV1 {
   readonly code: 'invalid-outcome';
 }
 
-export type ActivationOutcomeMessageV1 =
-  | ActivationOutcomeProjectedV1
-  | ActivationOutcomeInvalidV1;
+export type ActivationOutcomeMessageV1 = ActivationOutcomeProjectedV1 | ActivationOutcomeInvalidV1;
 
 function invalid(): ActivationOutcomeInvalidV1 {
   return Object.freeze({ status: 'invalid', code: 'invalid-outcome' });
 }
 
-function isKind(value: unknown): value is 'sending' | 'accepted' | 'refused' | 'pending' | 'unknown' {
-  return value === 'sending' || value === 'accepted' || value === 'refused' ||
-    value === 'pending' || value === 'unknown';
+function isKind(
+  value: unknown,
+): value is 'sending' | 'accepted' | 'refused' | 'pending' | 'unknown' {
+  return (
+    value === 'sending' ||
+    value === 'accepted' ||
+    value === 'refused' ||
+    value === 'pending' ||
+    value === 'unknown'
+  );
 }
 
 function reasonList(value: unknown): readonly string[] | undefined {
@@ -92,10 +97,22 @@ export function projectActivationConsoleOutcomeMessageV1(
       return projected('refresh-failed', REFRESH_FAILED_TEXT, true, true, false);
     }
     if (status === 'refused') {
-      return projected('refused', `${REFUSED_TEXT}${suffix(copied)}${UNCHANGED_TAIL}`, true, false, true);
+      return projected(
+        'refused',
+        `${REFUSED_TEXT}${suffix(copied)}${UNCHANGED_TAIL}`,
+        true,
+        false,
+        true,
+      );
     }
     if (status === 'pending') {
-      return projected('pending', `${PENDING_TEXT}${suffix(copied)}${UNCHANGED_TAIL}`, false, true, false);
+      return projected(
+        'pending',
+        `${PENDING_TEXT}${suffix(copied)}${UNCHANGED_TAIL}`,
+        false,
+        true,
+        false,
+      );
     }
     return projected('unknown', UNKNOWN_TEXT, true, true, false);
   } catch {

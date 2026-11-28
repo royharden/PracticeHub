@@ -22,9 +22,7 @@ export interface ActivationBusyRefusedV1 {
 }
 
 export type ActivationBusyGuardV1 =
-  | ActivationBusyIgnoredV1
-  | ActivationBusyOpenV1
-  | ActivationBusyRefusedV1;
+  ActivationBusyIgnoredV1 | ActivationBusyOpenV1 | ActivationBusyRefusedV1;
 
 function refused(): ActivationBusyRefusedV1 {
   return Object.freeze({ status: 'refused', code: 'invalid-guard' });

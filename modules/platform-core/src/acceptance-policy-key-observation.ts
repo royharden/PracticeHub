@@ -17,8 +17,7 @@ export interface AcceptancePolicyKeyRefusedV1 {
 }
 
 export type AcceptancePolicyKeyObservationV1 =
-  | AcceptancePolicyKeyObservedV1
-  | AcceptancePolicyKeyRefusedV1;
+  AcceptancePolicyKeyObservedV1 | AcceptancePolicyKeyRefusedV1;
 
 export interface AcceptancePolicyKeyRequestV1 {
   readonly payerId: unknown;

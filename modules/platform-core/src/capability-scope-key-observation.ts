@@ -19,8 +19,7 @@ export interface CapabilityScopeKeyRefusedV1 {
 }
 
 export type CapabilityScopeKeyObservationV1 =
-  | CapabilityScopeKeyObservedV1
-  | CapabilityScopeKeyRefusedV1;
+  CapabilityScopeKeyObservedV1 | CapabilityScopeKeyRefusedV1;
 
 function refused(): CapabilityScopeKeyRefusedV1 {
   return Object.freeze({ status: 'refused', code: 'invalid-scope' });

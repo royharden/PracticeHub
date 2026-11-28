@@ -31,7 +31,7 @@ describe('activation console request readiness', () => {
     );
     expect(source).not.toContain('evaluateCapabilityTransition');
     expect(source).not.toContain('requestTransition');
-    expect(source).not.toContain('from \'./');
+    expect(source).not.toContain("from './");
   });
 
   it('returns a frozen ready result and keeps parsed ids in first-seen order', () => {
@@ -66,12 +66,14 @@ describe('activation console request readiness', () => {
   });
 
   it('is ready when a required list is empty and supplied ids need not match requirement names', () => {
-    const result = assessActivationConsoleRequestReadinessV1(input({
-      requiredEvidence: [],
-      requiredApprovals: [],
-      evidenceText: 'other-id',
-      approvalText: '',
-    }));
+    const result = assessActivationConsoleRequestReadinessV1(
+      input({
+        requiredEvidence: [],
+        requiredApprovals: [],
+        evidenceText: 'other-id',
+        approvalText: '',
+      }),
+    );
     expect(result).toEqual({
       status: 'ready',
       evidenceIds: ['other-id'],
@@ -114,12 +116,14 @@ describe('activation console request readiness', () => {
   });
 
   it('treats a blank requirement label as still required', () => {
-    const result = assessActivationConsoleRequestReadinessV1(input({
-      requiredEvidence: [''],
-      requiredApprovals: [],
-      evidenceText: '   ',
-      approvalText: '',
-    }));
+    const result = assessActivationConsoleRequestReadinessV1(
+      input({
+        requiredEvidence: [''],
+        requiredApprovals: [],
+        evidenceText: '   ',
+        approvalText: '',
+      }),
+    );
     expect(result).toEqual({
       status: 'not-ready',
       code: 'missing-ids',
@@ -136,9 +140,13 @@ describe('activation console request readiness', () => {
   });
 
   it('refuses a malformed requirement list or text without copying the thrown text', () => {
-    expect(assessActivationConsoleRequestReadinessV1(input({
-      requiredEvidence: ['proof', 4],
-    }))).toEqual({ status: 'not-ready', code: 'invalid-request' });
+    expect(
+      assessActivationConsoleRequestReadinessV1(
+        input({
+          requiredEvidence: ['proof', 4],
+        }),
+      ),
+    ).toEqual({ status: 'not-ready', code: 'invalid-request' });
     const request = {
       permitted: true,
       requiredEvidence: ['proof'],

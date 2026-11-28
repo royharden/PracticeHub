@@ -25,9 +25,7 @@ export interface LocationAttachmentRefused {
   readonly code: 'invalid-attachment';
 }
 
-export type LocationAttachmentObservation =
-  | LocationAttachmentObserved
-  | LocationAttachmentRefused;
+export type LocationAttachmentObservation = LocationAttachmentObserved | LocationAttachmentRefused;
 
 function refused(): LocationAttachmentRefused {
   return Object.freeze({ status: 'refused', code: 'invalid-attachment' });

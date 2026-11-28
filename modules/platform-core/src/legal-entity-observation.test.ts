@@ -3,11 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { observeLegalEntity } from './legal-entity-observation.js';
-import {
-  assertLegalEntityWellFormed,
-  TenancyInvariantError,
-  type LegalEntity,
-} from './tenancy.js';
+import { assertLegalEntityWellFormed, TenancyInvariantError, type LegalEntity } from './tenancy.js';
 
 const ratificationRef = 'counsel:synthetic';
 
@@ -22,9 +18,10 @@ function entity(overrides: Partial<LegalEntity> = {}): LegalEntity {
   } as LegalEntity;
 }
 
-function countedId(
-  sample: LegalEntity,
-): { readonly entity: LegalEntity; readonly reads: () => number } {
+function countedId(sample: LegalEntity): {
+  readonly entity: LegalEntity;
+  readonly reads: () => number;
+} {
   let reads = 0;
   const value: Record<string, unknown> = { ...sample };
   const legalEntityId = sample.legalEntityId;

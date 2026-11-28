@@ -107,10 +107,13 @@ describe('capability transition observation', () => {
     expect(() =>
       isLegalCapabilityTransition('Disabled' as CapabilityState, 'scaffolded'),
     ).toThrow();
+    expect(observeCapabilityTransition('Disabled' as CapabilityState, 'scaffolded')).toEqual({
+      status: 'refused',
+      code: 'invalid-transition',
+    });
     expect(
-      observeCapabilityTransition('Disabled' as CapabilityState, 'scaffolded'),
-    ).toEqual({ status: 'refused', code: 'invalid-transition' });
-    expect(observeCapabilityTransition('nope' as CapabilityState, 'also' as CapabilityState)).toEqual({
+      observeCapabilityTransition('nope' as CapabilityState, 'also' as CapabilityState),
+    ).toEqual({
       status: 'refused',
       code: 'invalid-transition',
     });
