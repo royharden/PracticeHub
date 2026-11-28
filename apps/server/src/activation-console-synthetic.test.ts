@@ -19,12 +19,15 @@ const dto = {
   evidenceIds: ['receipt'],
 };
 let db: DatabaseSync;
+// Audit rows as the store's INSERT parameters. Rows of an open transaction are dropped on rollback.
+let audits: unknown[][];
 afterEach(() => db.close());
 
 // Exercise the writer and rollback with a disposable SQLite transaction. PostgreSQL
 // jsonb casts are the only SQL adaptation; the live role/RLS is a separate check.
 function fixture() {
   db = new DatabaseSync(':memory:');
+  audits = [];
   db.exec(`ATTACH ':memory:' AS platform_core;
     CREATE TABLE platform_core.capability_event(event_id TEXT PRIMARY KEY, tenant_id, capability_id, scope, scope_key,
       from_state,to_state,initiator_ref,approvals,evidence_refs,rollback_ref,review_ref,target_capability_id,reason,synthetic);
@@ -54,6 +57,7 @@ function fixture() {
     async run(session, operation) {
       if (session !== 'admin') throw new Error('Separate admin session required.');
       db.exec('BEGIN');
+      const auditsBefore = audits.length;
       try {
         const grants = db
           .prepare('SELECT * FROM platform_core.capability_grant WHERE tenant_id=?')
@@ -91,6 +95,15 @@ function fixture() {
         };
         const result = await operation(binding, {
           async query(sql, values = []) {
+            // The audit store's two statements are answered here; its table is PostgreSQL-only.
+            if (sql.includes('FROM audit_evidence.audit_event')) {
+              const last = audits.at(-1);
+              return { rows: last ? [{ chain_seq: last[22], entry_hash: last[24] }] : [] };
+            }
+            if (sql.includes('INSERT INTO audit_evidence.audit_event')) {
+              audits.push([...values]);
+              return { rows: [], rowCount: 1 };
+            }
             const params = Object.fromEntries(values.map((v, i) => [`$${i + 1}`, v])) as Record<
               string,
               SQLInputValue
@@ -103,11 +116,15 @@ function fixture() {
         return result;
       } catch (error) {
         db.exec('ROLLBACK');
+        audits.length = auditsBefore;
         throw error;
       }
     },
   };
-  return { service: createSyntheticActivationConsole(transactions), proof };
+  return {
+    service: createSyntheticActivationConsole(transactions, () => '2026-11-20T10:00:00Z'),
+    proof,
+  };
 }
 
 it('records the selected proofs and refreshes the same scoped grant after commit', async () => {
@@ -139,8 +156,29 @@ it('records the selected proofs and refreshes the same scoped grant after commit
       )
       .get(tenantId, moduleId)?.since_event_id,
   ).toBe(event?.event_id);
+  // what_bug_this_catches: a committed transition that the audit log does not know about.
+  expect(audits).toHaveLength(1);
+  expect(audits[0]?.slice(0, 6)).toEqual([
+    tenantId,
+    'capability-transition-' + String(event?.event_id),
+    'capability-transition',
+    'capability-transition-recorded',
+    'synthetic-admin',
+    '2026-11-20T10:00:00Z',
+  ]);
+  expect(audits[0]?.[10]).toBe(event?.event_id);
+  expect(JSON.parse(String(audits[0]?.[19]))).toEqual({
+    capability_id: moduleId,
+    from_state: 'scaffolded',
+    to_state: 'simulated',
+  });
   expect(await read()).toMatchObject({ currentState: 'simulated' });
   expect(await service.requestTransition('admin', dto)).toMatchObject({ status: 'refused' });
+  // The second, stale attempt is refused and adds one deny row chained after the first row.
+  expect(audits).toHaveLength(2);
+  expect(audits[1]?.slice(2, 4)).toEqual(['authority-decision', 'capability-transition-refused']);
+  expect(audits[1]?.[22]).toBe(2);
+  expect(audits[1]?.[23]).toBe(audits[0]?.[24]);
   expect(
     db
       .prepare("SELECT * FROM platform_core.capability_event WHERE initiator_ref='synthetic-admin'")
@@ -161,6 +199,16 @@ it('refuses a selected approval revoked after preview and leaves the grant uncha
     status: 'refused',
     reasons: ['revoked-proof'],
   });
+  // what_bug_this_catches: a refused activation attempt that leaves no trace.
+  expect(audits).toHaveLength(1);
+  expect(audits[0]?.[2]).toBe('authority-decision');
+  expect(audits[0]?.[7]).toBe('deny');
+  expect(JSON.parse(String(audits[0]?.[19]))).toMatchObject({
+    capability_id: moduleId,
+    grant_state: 'scaffolded',
+    refusal_codes: 'revoked-proof',
+  });
+  expect(JSON.stringify(audits[0])).not.toContain('synthetic-reviewer');
   expect(
     (await service.loadSnapshot('admin', tenantId)).modules.find((m) => m.moduleId === moduleId)
       ?.currentState,
@@ -192,6 +240,7 @@ it('rolls back the inserted event if the scoped projection cannot advance', asyn
     'CREATE TRIGGER platform_core.block_update BEFORE UPDATE ON capability_grant BEGIN SELECT RAISE(IGNORE); END;',
   );
   await expect(service.requestTransition('admin', dto)).rejects.toThrow('roll back');
+  expect(audits).toHaveLength(0);
   expect(
     db
       .prepare("SELECT * FROM platform_core.capability_event WHERE initiator_ref='synthetic-admin'")

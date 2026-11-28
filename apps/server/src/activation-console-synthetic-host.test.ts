@@ -52,6 +52,9 @@ const enrollment: SyntheticActivationEnrollment = {
 // proof resolver, command, writer and snapshot builder all run in this suite.
 function fixture() {
   const calls: string[] = [];
+  // Audit inserts of the open transaction; only a COMMIT keeps them.
+  const audits: unknown[][] = [];
+  let committedAudits = 0;
   const faults = { privileged: false, revoked: false, uncertain: false };
   let grantState = 'scaffolded',
     nextState = grantState;
@@ -62,6 +65,8 @@ function fixture() {
     },
     async query(sql, params = []) {
       calls.push(sql);
+      if (sql === 'BEGIN') audits.length = committedAudits;
+      if (sql === 'COMMIT' && !faults.uncertain) committedAudits = audits.length;
       if (sql === 'BEGIN') {
         nextState = grantState;
         return { rows: [] };
@@ -141,6 +146,11 @@ function fixture() {
         };
       if (sql.includes('INSERT INTO platform_core.capability_event'))
         return { rows: [], rowCount: 1 };
+      if (sql.includes('FROM audit_evidence.audit_event')) return { rows: [] };
+      if (sql.includes('INSERT INTO audit_evidence.audit_event')) {
+        audits.push([...params]);
+        return { rows: [], rowCount: 1 };
+      }
       if (sql.includes('UPDATE platform_core.capability_grant')) {
         nextState = String(params[0]);
         return { rows: [], rowCount: 1 };
@@ -152,17 +162,28 @@ function fixture() {
   return {
     host: createSyntheticActivationHost(pool, enrollment, () => at),
     calls,
+    audits,
     faults,
     discarded: () => discarded,
     pool,
   };
 }
 it('composes the dedicated active admin with the restricted transaction and refreshes its grant', async () => {
-  const { host, calls } = fixture();
+  const { host, calls, audits } = fixture();
   expect(await host.console.requestTransition('admin-session', dto)).toMatchObject({
     status: 'accepted',
   });
   expect(calls.at(-1)).toBe('COMMIT');
+  // what_bug_this_catches: a committed transition with no audit row, or one stamped with a
+  // millisecond instant the audit store refuses.
+  expect(audits).toHaveLength(1);
+  expect(audits[0]?.slice(2, 6)).toEqual([
+    'capability-transition',
+    'capability-transition-recorded',
+    'synthetic-admin',
+    '2026-11-20T10:00:00Z',
+  ]);
+  expect(audits[0]?.[1]).toBe('capability-transition-' + String(audits[0]?.[10]));
   const matrix = await host.console.loadSnapshot('admin-session', tenantId);
   expect(matrix.modules.find((m) => m.moduleId === target.capabilityId)?.currentState).toBe(
     'simulated',
@@ -183,14 +204,30 @@ it('rejects shared enrollment, ordinary staff, inactive admins and privileged DB
   expect(calls.some((q) => q.includes('INSERT INTO'))).toBe(false);
 });
 it('rechecks the host-owned proof catalog after the browser preview', async () => {
-  const { host, calls } = fixture();
+  const { host, calls, audits } = fixture();
   await host.console.loadSnapshot('admin-session', tenantId);
   await host.revokeProof('approval');
   expect(await host.console.requestTransition('admin-session', dto)).toEqual({
     status: 'refused',
     reasons: ['revoked-proof'],
   });
-  expect(calls.some((q) => q.includes('INSERT INTO'))).toBe(false);
+  expect(calls.some((q) => q.includes('INSERT INTO platform_core'))).toBe(false);
+  // The refusal itself is committed as one deny row that names the code, not the proofs.
+  expect(calls.at(-1)).toBe('COMMIT');
+  expect(audits).toHaveLength(1);
+  expect(audits[0]?.slice(2, 5)).toEqual([
+    'authority-decision',
+    'capability-transition-refused',
+    'synthetic-admin',
+  ]);
+  expect(audits[0]?.[7]).toBe('deny');
+  expect(JSON.parse(String(audits[0]?.[19]))).toEqual({
+    capability_id: 'documents.intake',
+    grant_state: 'scaffolded',
+    checkpoint: 'activation-console-transition',
+    to_state: 'simulated',
+    refusal_codes: 'revoked-proof',
+  });
 });
 it('propagates an uncertain commit and discards the connection', async () => {
   const { host, faults, discarded } = fixture();

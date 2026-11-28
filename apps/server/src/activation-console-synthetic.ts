@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Queryable } from '../../../modules/events/src/store.js';
+import { appendAuditRecord, type Queryable } from '../../../modules/events/src/store.js';
 import {
   buildActivationConsoleSnapshotV1,
   type ActivationConsoleTransitionRequestV1,
@@ -40,7 +40,15 @@ function assertBinding(binding: SyntheticAdminBinding, tenantId: string) {
   }
 }
 
-export function createSyntheticActivationConsole(transactions: SyntheticAdminTransactions) {
+/** Whole-second UTC, the only instant format the audit store accepts. */
+function wholeSecondNow(): string {
+  return new Date().toISOString().slice(0, 19) + 'Z';
+}
+
+export function createSyntheticActivationConsole(
+  transactions: SyntheticAdminTransactions,
+  now: () => string = wholeSecondNow,
+) {
   return {
     loadSnapshot(session: string, tenantId: string) {
       return transactions.run(session, async (binding) => {
@@ -81,8 +89,36 @@ export function createSyntheticActivationConsole(transactions: SyntheticAdminTra
       return transactions.run<ActivationConsoleTransitionResultV1>(session, async (binding, tx) => {
         assertBinding(binding, dto.tenantId);
         const { bound, registry, grants, context } = binding;
+        // Every refusal the administrator receives leaves one authority-decision row, written in
+        // this transaction and committed with it. It names the capability and the refusal codes,
+        // never the proofs that were offered.
+        const refuse = async (
+          reasons: readonly string[],
+        ): Promise<ActivationConsoleTransitionResultV1> => {
+          const grant = grants.find(
+            (g) => g.capabilityId === bound.capabilityId && canonicalScopeKey(g.scope) === '(root)',
+          );
+          await appendAuditRecord(tx, {
+            auditId: 'activation-refused-' + randomUUID(),
+            tenantId: bound.tenantId,
+            stream: 'authority-decision',
+            action: 'capability-transition-refused',
+            actorRef: bound.initiatorRef,
+            decision: 'deny',
+            detail: {
+              capability_id: bound.capabilityId,
+              grant_state: grant?.state ?? 'unknown',
+              checkpoint: 'activation-console-transition',
+              to_state: bound.targetState,
+              refusal_codes: reasons.join('.'),
+            },
+            occurredAt: now(),
+            synthetic: true,
+          });
+          return { status: 'refused', reasons: [...reasons] };
+        };
         if (dto.moduleId !== bound.capabilityId || dto.targetState !== bound.targetState)
-          return { status: 'refused', reasons: ['target-mismatch'] };
+          return refuse(['target-mismatch']);
         const prepared = prepareActivationConsoleTransitionV1({
           ...binding,
           requested: {
@@ -90,11 +126,9 @@ export function createSyntheticActivationConsole(transactions: SyntheticAdminTra
             approvalIds: dto.approvalIds,
           },
         });
-        if (prepared.status === 'refused')
-          return { status: 'refused', reasons: prepared.reasons.map((r) => r.code) };
+        if (prepared.status === 'refused') return refuse(prepared.reasons.map((r) => r.code));
         const request = prepared.request;
-        if (request.fromState !== 'scaffolded')
-          return { status: 'refused', reasons: ['stale-from-state'] };
+        if (request.fromState !== 'scaffolded') return refuse(['stale-from-state']);
         const { result: event } = capabilityTransitionCommand.invoke(registry, grants, context, {
           registry,
           grants,
@@ -143,6 +177,22 @@ export function createSyntheticActivationConsole(transactions: SyntheticAdminTra
           ],
         );
         if (updated.rowCount !== 1) throw new Error('Scoped grant changed; roll back activation.');
+        // Same transaction as the event and the grant: all three commit or none does.
+        await appendAuditRecord(tx, {
+          auditId: 'capability-transition-' + event.eventId,
+          tenantId: event.tenantId,
+          stream: 'capability-transition',
+          action: 'capability-transition-recorded',
+          actorRef: event.initiatorRef,
+          correlationRef: event.eventId,
+          detail: {
+            capability_id: event.capabilityId,
+            from_state: event.fromState,
+            to_state: event.toState,
+          },
+          occurredAt: now(),
+          synthetic: true,
+        });
         return { status: 'accepted', reasons: [] };
       });
     },
