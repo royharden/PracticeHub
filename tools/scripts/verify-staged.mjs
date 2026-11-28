@@ -46,7 +46,7 @@ export function planChecks(paths, packageFor) {
       continue;
     } else if (workspaceRoots.test(path)) {
       const pkg = packageFor(path);
-      if (!pkg) full = true;
+      if (!pkg?.name) full = true;
       else packages.set(pkg.name, pkg);
     } else if (!/\.(?:md|txt|svg|png|jpe?g|webp)$/.test(path)) {
       // Unknown executable/config surfaces fail toward the full gate.
