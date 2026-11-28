@@ -6,6 +6,10 @@ import {
   createTenantTransactionRunner,
   type TenantPool,
 } from '../../../packages/platform/src/tenant-transaction.js';
+import {
+  isActivationAdminEnrollment,
+  type ActivationAdminEnrollment,
+} from './activation-admin-enrollment.js';
 import { startBoundLocalStaffApplication } from './local.js';
 import { isMemberEnrollment, type MemberEnrollment } from './portal-intake-member-enrollment.js';
 import type { NativeStaffJourneyOptions } from './staff-journey.js';
@@ -28,6 +32,8 @@ export interface StaffMainConfig {
   readonly objectStore: SyntheticMinioOptions;
   /** Optional member portal. Absent: every /member path answers 404 and no member code loads. */
   readonly member?: MemberEnrollment;
+  /** Optional activation administrator. Absent: the admin paths answer 404 and none of its code loads. */
+  readonly activationAdmin?: ActivationAdminEnrollment;
 }
 
 const journeyCapabilities = ['portal.intake', 'documents.intake', 'documents.records'];
@@ -86,6 +92,15 @@ export function parseStaffMainConfig(raw: string): StaffMainConfig {
       member.binding === value['sessionId'])
   ) {
     throw new Error('Invalid member enrollment in the staff journey configuration.');
+  }
+  const activationAdmin = value['activationAdmin'];
+  if (
+    activationAdmin !== undefined &&
+    !isActivationAdminEnrollment(activationAdmin, value['sessionId'])
+  ) {
+    throw new Error(
+      'Invalid activation administrator enrollment in the staff journey configuration.',
+    );
   }
   return value as unknown as StaffMainConfig;
 }
@@ -183,6 +198,14 @@ export async function startStaffJourney(
         now: wholeSecondNow,
       })
     : undefined;
+  const activationAdmin = config.activationAdmin
+    ? (await import('./activation-admin-host.js')).createActivationAdminHandler({
+        origin: `http://127.0.0.1:${config.port}`,
+        staffSessionId: config.sessionId,
+        enrollment: config.activationAdmin,
+        pool,
+      })
+    : undefined;
   return startBoundLocalStaffApplication(
     {
       pool,
@@ -196,6 +219,7 @@ export async function startStaffJourney(
       sessionId: config.sessionId,
       webRoot: config.webRoot,
       ...(memberIntake ? { memberIntake } : {}),
+      ...(activationAdmin ? { activationAdmin } : {}),
     },
   );
 }

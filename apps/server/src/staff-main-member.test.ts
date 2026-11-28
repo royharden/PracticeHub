@@ -16,6 +16,8 @@ vi.mock('./staff-journey.js', () => ({
 // Loaded here, at collection, so the entry's lazy imports cost nothing inside the test.
 import '../../../adapters/minio/src/blob-store.js';
 import './portal-intake-member-host.js';
+import './activation-admin-host.js';
+import { adminSnapshotPath } from './activation-console-synthetic-http.js';
 import { startStaffJourney } from './staff-main.js';
 import type { StaffMainConfig } from './staff-main.js';
 
@@ -103,6 +105,40 @@ describe('member portal composition in the staff entry', () => {
     // 401 is the member handler asking for its cookie; 404 is the ingress with no member handler.
     expect(await statusOf({ ...valid, member }, target)).toBe(401);
     expect(await statusOf(valid, target)).toBe(404);
+    expect(pool.connect).not.toHaveBeenCalled();
+  });
+});
+
+describe('activation administrator composition in the staff entry', () => {
+  const activationAdmin = {
+    admin: {
+      sessionId: 'nsn-admin-journey-abc',
+      personId: 'np-riley-chen',
+      accountId: 'nsa-riley-chen',
+    },
+    ordinaryStaff: { personId: 'np-morgan-lee', accountId: 'nsa-morgan-lee' },
+    cookie: 'a'.repeat(64),
+    csrf: 'b'.repeat(64),
+    catalog: [
+      {
+        tenantId: 'northwind-synthetic',
+        capabilityId: 'documents.intake',
+        targetState: 'simulated',
+        scope: {},
+        id: 'receipt',
+        validity: 'valid',
+        payload: { kind: 'evidence', evidenceRef: 'synthetic:receipt' },
+      },
+    ],
+    suggested: { approvalIds: [], evidenceIds: ['receipt'] },
+    rollbackRef: 'synthetic:rollback',
+  } as const;
+
+  // what_bug_this_catches: the entry accepting an admin block and never handing it to the ingress.
+  it('answers the admin snapshot path from the admin handler only when one is enrolled', async () => {
+    // 401 is the admin handler asking for its cookie; 404 is the ingress with no admin handler.
+    expect(await statusOf({ ...valid, activationAdmin }, adminSnapshotPath)).toBe(401);
+    expect(await statusOf(valid, adminSnapshotPath)).toBe(404);
     expect(pool.connect).not.toHaveBeenCalled();
   });
 });

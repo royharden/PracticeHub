@@ -187,3 +187,27 @@ VALUES
    'synthetic-front-desk-101', 'riverbend-chicago-loop', 'synthetic-intake',
    '2026-01-06T10:00:00Z', 'synthetic registration', true)
 ON CONFLICT (tenant_id, entry_id) DO NOTHING;
+
+-- Activation administrator (WP-077): a second synthetic staff identity, distinct from Morgan.
+INSERT INTO identity.person
+  (tenant_id, person_id, status, verification_evidence_ref, birth_date,
+   provenance_source, captured_by, consent_ref, synthetic)
+VALUES
+  ('northwind-synthetic', 'np-riley-chen', 'verified', 'synthetic-idproof-0003', NULL,
+   'synthetic-staff-onboarding', 'synthetic-it-admin-001', NULL, true)
+ON CONFLICT (tenant_id, person_id) DO NOTHING;
+
+INSERT INTO identity.person_name
+  (tenant_id, person_id, name_kind, revision, given_name, family_name,
+   effective_date, source, unsafe_contexts, synthetic)
+VALUES
+  ('northwind-synthetic', 'np-riley-chen', 'legal', 1, 'Riley', 'Chen',
+   NULL, 'synthetic-staff-onboarding', '{}', true)
+ON CONFLICT (tenant_id, person_id, name_kind, revision) DO NOTHING;
+
+INSERT INTO identity.staff_account
+  (tenant_id, staff_account_id, person_id, status, synthetic)
+VALUES
+  ('northwind-synthetic', 'nsa-riley-chen', 'np-riley-chen', 'active', true)
+ON CONFLICT (tenant_id, staff_account_id) DO NOTHING;
+

@@ -174,3 +174,23 @@ SET person_id = EXCLUDED.person_id,
     released_by = EXCLUDED.released_by,
     released_evidence_ref = EXCLUDED.released_evidence_ref,
     synthetic = EXCLUDED.synthetic;
+
+-- Activation administrator (WP-077) credentials and workstation.
+INSERT INTO identity.auth_credential
+  (tenant_id, credential_id, person_id, audience, kind, status, secret_ref,
+   enrolled_by, evidence_ref, synthetic)
+VALUES
+  ('northwind-synthetic', 'ncr-riley-password', 'np-riley-chen', 'staff', 'password',
+   'active', 'synthetic-vault:staff-pw-0002', 'synthetic-it-admin-001',
+   'synthetic-enrollment-evidence-0003', true),
+  ('northwind-synthetic', 'ncr-riley-totp', 'np-riley-chen', 'staff', 'totp',
+   'active', 'synthetic-vault:staff-totp-0002', 'synthetic-it-admin-001',
+   'synthetic-enrollment-evidence-0004', true)
+ON CONFLICT (tenant_id, credential_id) DO NOTHING;
+
+INSERT INTO identity.auth_device
+  (tenant_id, device_id, person_id, label, status, revoked_reason, first_seen_at, synthetic)
+VALUES
+  ('northwind-synthetic', 'nde-riley-admin-workstation', 'np-riley-chen',
+   'synthetic activation administrator workstation', 'active', NULL, '2026-03-01T08:00:00Z', true)
+ON CONFLICT (tenant_id, device_id) DO NOTHING;
