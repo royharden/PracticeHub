@@ -41,7 +41,11 @@ export function assessScheduledDrillWindow(
   } catch {
     // Known validation and unexpected errors both refuse without partial slots
     // or unbounded exception text. Do not continue to a permitting assessment.
-    return { status: 'generation-refused', blocked: true, reason: 'EXPECTED_SLOT_GENERATION_FAILED' };
+    return {
+      status: 'generation-refused',
+      blocked: true,
+      reason: 'EXPECTED_SLOT_GENERATION_FAILED',
+    };
   }
   try {
     const completeness = assessDrillWindow(expectedSlots, runs);

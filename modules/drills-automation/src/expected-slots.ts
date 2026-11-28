@@ -51,7 +51,11 @@ export function buildExpectedDrillSlots(
   }
 
   const seenIds = new Set<string>();
-  const validated: Array<{ readonly drillId: string; readonly kind: DrillKind; readonly cadence: bigint }> = [];
+  const validated: Array<{
+    readonly drillId: string;
+    readonly kind: DrillKind;
+    readonly cadence: bigint;
+  }> = [];
   // Validate every definition even when this window has no due slots.
   for (const definition of definitions) {
     if (definition === null || typeof definition !== 'object') {
@@ -89,14 +93,18 @@ export function buildExpectedDrillSlots(
   let total = 0n;
   for (const definition of validated) {
     if (end - 1n < anchor) continue;
-    const firstIndex = start <= anchor ? 0n : (start - anchor + definition.cadence - 1n) / definition.cadence;
+    const firstIndex =
+      start <= anchor ? 0n : (start - anchor + definition.cadence - 1n) / definition.cadence;
     const lastIndex = (end - 1n - anchor) / definition.cadence;
     if (lastIndex < firstIndex) continue;
     const count = lastIndex - firstIndex + 1n;
     const first = anchor + firstIndex * definition.cadence;
     const last = anchor + lastIndex * definition.cadence;
     if (first < start || last >= end || last > BigInt(maxDateMs)) {
-      throw new DrillError('slot arithmetic exceeds the declared date/window bounds', 'slot-overflow');
+      throw new DrillError(
+        'slot arithmetic exceeds the declared date/window bounds',
+        'slot-overflow',
+      );
     }
     total += count;
     if (total > BigInt(maxSlots)) {

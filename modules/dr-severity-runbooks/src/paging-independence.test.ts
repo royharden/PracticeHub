@@ -31,16 +31,19 @@ const make = () => {
 };
 
 describe('local independent paging journey', () => {
-  it.each(['sev1', 'sev2'] as const)('delivers %s without a duplicate fallback page', (severity) => {
-    const { router, primary, independent } = make();
-    const decision = router.route({ ...incident, severity });
-    expect(primary.snapshot()).toEqual([pageInput]);
-    expect(independent.snapshot()).toEqual([]);
-    expect(decision.deliveryStatus).toBe('primary_delivered');
-    expect(decision.deliveryAttempts).toEqual([{ path: 'primary', outcome: 'delivered' }]);
-    expect(decision.pagerDelivered).toBe(true);
-    expect(decision.pagingIndependent).toBe(false);
-  });
+  it.each(['sev1', 'sev2'] as const)(
+    'delivers %s without a duplicate fallback page',
+    (severity) => {
+      const { router, primary, independent } = make();
+      const decision = router.route({ ...incident, severity });
+      expect(primary.snapshot()).toEqual([pageInput]);
+      expect(independent.snapshot()).toEqual([]);
+      expect(decision.deliveryStatus).toBe('primary_delivered');
+      expect(decision.deliveryAttempts).toEqual([{ path: 'primary', outcome: 'delivered' }]);
+      expect(decision.pagerDelivered).toBe(true);
+      expect(decision.pagingIndependent).toBe(false);
+    },
+  );
 
   it('uses the separate path during outage and returns to primary after recovery', () => {
     const { router, primary, independent } = make();
@@ -86,7 +89,11 @@ describe('local independent paging journey', () => {
 
   it('still reaches fallback if primary throws, without exposing exception contents', () => {
     const { roster, independent } = make();
-    const primary: PagerPort = { page: vi.fn(() => { throw new Error('opaque failure'); }) };
+    const primary: PagerPort = {
+      page: vi.fn(() => {
+        throw new Error('opaque failure');
+      }),
+    };
     const decision = new SeverityRouter(roster, primary, independent).route(incident);
     expect(independent.snapshot()).toEqual([pageInput]);
     expect(decision.deliveryAttempts).toEqual([
@@ -96,52 +103,72 @@ describe('local independent paging journey', () => {
     expect(decision.deliveryStatus).toBe('fallback_delivered');
   });
 
-  it.each(['vendor_down', 'throws'] as const)('retains both failure facts when fallback %s', (mode) => {
-    const { roster, primary } = make();
-    primary.vendorDown = true;
-    const page = vi.fn(() => {
-      if (mode === 'throws') throw new Error('opaque fallback failure');
-      return 'vendor_down' as const;
-    });
-    const decision = new SeverityRouter(roster, primary, { page }).route(incident);
-    expect(page).toHaveBeenCalledExactlyOnceWith(pageInput);
-    expect(decision).toMatchObject({
-      pagerDelivered: false,
-      pagingIndependent: false,
-      deliveryStatus: 'degraded',
-      runbookRef: incident.runbookRef,
-      occurredAt: incident.occurredAt,
-      deliveryAttempts: [
-        { path: 'primary', outcome: 'vendor_down' },
-        { path: 'independent', outcome: mode === 'throws' ? 'failed' : 'vendor_down' },
-      ],
-    });
-  });
+  it.each(['vendor_down', 'throws'] as const)(
+    'retains both failure facts when fallback %s',
+    (mode) => {
+      const { roster, primary } = make();
+      primary.vendorDown = true;
+      const page = vi.fn(() => {
+        if (mode === 'throws') throw new Error('opaque fallback failure');
+        return 'vendor_down' as const;
+      });
+      const decision = new SeverityRouter(roster, primary, { page }).route(incident);
+      expect(page).toHaveBeenCalledExactlyOnceWith(pageInput);
+      expect(decision).toMatchObject({
+        pagerDelivered: false,
+        pagingIndependent: false,
+        deliveryStatus: 'degraded',
+        runbookRef: incident.runbookRef,
+        occurredAt: incident.occurredAt,
+        deliveryAttempts: [
+          { path: 'primary', outcome: 'vendor_down' },
+          { path: 'independent', outcome: mode === 'throws' ? 'failed' : 'vendor_down' },
+        ],
+      });
+    },
+  );
 
-  it.each(['sev3', 'sev4'] as const)('routes %s without depending on roster or pager availability', (severity) => {
-    const primary = { page: vi.fn(() => { throw new Error('must not page'); }) };
-    const roster = { primary: vi.fn(() => { throw new Error('must not resolve on-call'); }) };
-    const decision = new SeverityRouter(roster, primary).route({ ...incident, severity });
-    expect(decision.deliveryStatus).toBe('not_required');
-    expect(decision.deliveryAttempts).toEqual([]);
-    expect(decision.onCallMemberRef).toBeNull();
-    expect(primary.page).not.toHaveBeenCalled();
-    expect(roster.primary).not.toHaveBeenCalled();
-  });
+  it.each(['sev3', 'sev4'] as const)(
+    'routes %s without depending on roster or pager availability',
+    (severity) => {
+      const primary = {
+        page: vi.fn(() => {
+          throw new Error('must not page');
+        }),
+      };
+      const roster = {
+        primary: vi.fn(() => {
+          throw new Error('must not resolve on-call');
+        }),
+      };
+      const decision = new SeverityRouter(roster, primary).route({ ...incident, severity });
+      expect(decision.deliveryStatus).toBe('not_required');
+      expect(decision.deliveryAttempts).toEqual([]);
+      expect(decision.onCallMemberRef).toBeNull();
+      expect(primary.page).not.toHaveBeenCalled();
+      expect(roster.primary).not.toHaveBeenCalled();
+    },
+  );
 
-  it.each(['sev0', 'toString', '__proto__'])('rejects unknown severity %s before any external port call', (severity) => {
-    const roster = { primary: vi.fn(() => 'oncall-synthetic') };
-    const primary = { page: vi.fn(() => 'delivered' as const) };
-    const router = new SeverityRouter(roster, primary);
-    expect(() => router.route({ ...incident, severity: severity as Incident['severity'] }))
-      .toThrow('UNKNOWN_SEVERITY');
-    expect(roster.primary).not.toHaveBeenCalled();
-    expect(primary.page).not.toHaveBeenCalled();
-  });
+  it.each(['sev0', 'toString', '__proto__'])(
+    'rejects unknown severity %s before any external port call',
+    (severity) => {
+      const roster = { primary: vi.fn(() => 'oncall-synthetic') };
+      const primary = { page: vi.fn(() => 'delivered' as const) };
+      const router = new SeverityRouter(roster, primary);
+      expect(() =>
+        router.route({ ...incident, severity: severity as Incident['severity'] }),
+      ).toThrow('UNKNOWN_SEVERITY');
+      expect(roster.primary).not.toHaveBeenCalled();
+      expect(primary.page).not.toHaveBeenCalled();
+    },
+  );
 
   it('refuses missing coverage without sending to either pager', () => {
     const { router, primary, independent } = make();
-    expect(() => router.route({ ...incident, tenantId: 'uncovered-synthetic' })).toThrow('NO_COVERAGE');
+    expect(() => router.route({ ...incident, tenantId: 'uncovered-synthetic' })).toThrow(
+      'NO_COVERAGE',
+    );
     expect(primary.snapshot()).toEqual([]);
     expect(independent.snapshot()).toEqual([]);
   });
@@ -153,10 +180,12 @@ describe('local independent paging journey', () => {
     primary.vendorDown = true;
     const changed = router.route({ ...incident, incidentId: 'shift-change-synthetic' });
     expect(changed.onCallMemberRef).toBe('replacement-oncall-synthetic');
-    expect(independent.snapshot()).toEqual([{
-      tenantId: incident.tenantId,
-      incidentId: 'shift-change-synthetic',
-      memberRef: 'replacement-oncall-synthetic',
-    }]);
+    expect(independent.snapshot()).toEqual([
+      {
+        tenantId: incident.tenantId,
+        incidentId: 'shift-change-synthetic',
+        memberRef: 'replacement-oncall-synthetic',
+      },
+    ]);
   });
 });

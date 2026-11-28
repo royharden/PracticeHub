@@ -29,7 +29,9 @@ function isPositiveSafeInteger(value: unknown): value is number {
 }
 
 function isKind(value: unknown): value is DrillKind {
-  return value === 'failover' || value === 'restore' || value === 'kill-switch' || value === 'degraded';
+  return (
+    value === 'failover' || value === 'restore' || value === 'kill-switch' || value === 'degraded'
+  );
 }
 
 function isDrillId(value: unknown): value is string {

@@ -9,8 +9,15 @@ import { describe, expect, it } from 'vitest';
 import { blobRefFor, contentByteLength, hashContent } from '../../../modules/documents/src/blob.js';
 import { DocumentError } from '../../../modules/documents/src/document.js';
 import { amendDocumentCommand } from '../../../modules/documents/src/commands/amend-document.command.js';
-import type { SignatureEvidence, SignatureRequest } from '../../../modules/documents/src/esign-port.js';
-import { appendDocumentVersion, currentVersion, type DocumentVersionInput } from '../../../modules/documents/src/records.js';
+import type {
+  SignatureEvidence,
+  SignatureRequest,
+} from '../../../modules/documents/src/esign-port.js';
+import {
+  appendDocumentVersion,
+  currentVersion,
+  type DocumentVersionInput,
+} from '../../../modules/documents/src/records.js';
 import { createEsignStub } from './index.js';
 
 const tenantId = 'northwind-synthetic';
@@ -18,16 +25,26 @@ const documentId = 'nd-pkg105-esign';
 const signedBytes = 'synthetic-pkg105-signed';
 const observations: Record<string, unknown>[] = [];
 const grant: CapabilityGrant = {
-  capabilityId: 'documents.records', tenantId, scope: {}, state: 'simulated',
-  sinceEventId: 'synthetic-cap-pkg105-test-only', evidenceRefs: ['synthetic-gate:pkg105'],
-  rollbackRef: 'registry-event-replay', synthetic: true,
+  capabilityId: 'documents.records',
+  tenantId,
+  scope: {},
+  state: 'simulated',
+  sinceEventId: 'synthetic-cap-pkg105-test-only',
+  evidenceRefs: ['synthetic-gate:pkg105'],
+  rollbackRef: 'registry-event-replay',
+  synthetic: true,
 };
 
 function signedEvidence(versionNo: number): SignatureEvidence {
   const request: SignatureRequest = {
-    requestId: 'nesr-pkg105-same-request', tenantId, documentId, versionNo,
-    contentHash: hashContent(signedBytes), signerRefs: ['synthetic-patient:pkg105'],
-    method: 'click-to-sign', synthetic: true,
+    requestId: 'nesr-pkg105-same-request',
+    tenantId,
+    documentId,
+    versionNo,
+    contentHash: hashContent(signedBytes),
+    signerRefs: ['synthetic-patient:pkg105'],
+    method: 'click-to-sign',
+    synthetic: true,
   };
   const rail = createEsignStub('signed');
   const requested = rail.request(request);
@@ -41,23 +58,39 @@ function signedEvidence(versionNo: number): SignatureEvidence {
 function freshOriginal() {
   const content = 'synthetic-pkg105-original';
   return appendDocumentVersion([], {
-    versionEventId: 'nv-pkg105-0001', tenantId, documentId, versionNo: 1, kind: 'original',
-    blobRef: blobRefFor(hashContent(content)), contentHash: hashContent(content),
-    contentBytes: contentByteLength(content), mediaType: 'application/pdf',
-    actorRef: 'synthetic-portal:intake', occurredAt: '2026-03-09T08:00:00Z', synthetic: true,
+    versionEventId: 'nv-pkg105-0001',
+    tenantId,
+    documentId,
+    versionNo: 1,
+    kind: 'original',
+    blobRef: blobRefFor(hashContent(content)),
+    contentHash: hashContent(content),
+    contentBytes: contentByteLength(content),
+    mediaType: 'application/pdf',
+    actorRef: 'synthetic-portal:intake',
+    occurredAt: '2026-03-09T08:00:00Z',
+    synthetic: true,
   }).versions;
 }
 
 function execution(signature: SignatureEvidence): DocumentVersionInput {
   return {
-    versionEventId: 'nv-pkg105-0002', tenantId, documentId, versionNo: 2, kind: 'esign-execution',
-    blobRef: blobRefFor(hashContent(signedBytes)), contentHash: hashContent(signedBytes),
-    contentBytes: contentByteLength(signedBytes), mediaType: 'application/pdf', supersedesVersionNo: 1,
-    signature, actorRef: 'synthetic-esign:rail', occurredAt: '2026-03-09T08:30:00Z', synthetic: true,
+    versionEventId: 'nv-pkg105-0002',
+    tenantId,
+    documentId,
+    versionNo: 2,
+    kind: 'esign-execution',
+    blobRef: blobRefFor(hashContent(signedBytes)),
+    contentHash: hashContent(signedBytes),
+    contentBytes: contentByteLength(signedBytes),
+    mediaType: 'application/pdf',
+    supersedesVersionNo: 1,
+    signature,
+    actorRef: 'synthetic-esign:rail',
+    occurredAt: '2026-03-09T08:30:00Z',
+    synthetic: true,
   };
 }
-
-
 
 describe('PKG105 real signed evidence version binding under explicit 2->2 mapping', () => {
   it('matching signed evidence2/execution2 succeeds and preserves evidence', () => {
@@ -66,11 +99,19 @@ describe('PKG105 real signed evidence version binding under explicit 2->2 mappin
     const evidence = signedEvidence(2);
     const evidenceBefore = structuredClone(evidence);
     const version = execution(evidence);
-    const invocation = amendDocumentCommand.invoke(capabilityRegistryV1, [grant],
-      { tenantId, scope: {} }, { versions, version });
+    const invocation = amendDocumentCommand.invoke(
+      capabilityRegistryV1,
+      [grant],
+      { tenantId, scope: {} },
+      { versions, version },
+    );
     observations.push({
-      branch: 'matching-2-2', requestedEvidenceVersion: 2, submittedVersion: 2,
-      accepted: true, decision: invocation.decision, result: invocation.result,
+      branch: 'matching-2-2',
+      requestedEvidenceVersion: 2,
+      submittedVersion: 2,
+      accepted: true,
+      decision: invocation.decision,
+      result: invocation.result,
       callerHistoryUnchanged: JSON.stringify(versions) === JSON.stringify(before),
     });
     expect(invocation.decision.allowed).toBe(true);
@@ -98,14 +139,22 @@ describe('PKG105 real signed evidence version binding under explicit 2->2 mappin
     let invocation: ReturnType<typeof amendDocumentCommand.invoke> | undefined;
     let failure: unknown;
     try {
-      invocation = amendDocumentCommand.invoke(capabilityRegistryV1, [grant],
-        { tenantId, scope: {} }, { versions, version: execution(evidence) });
+      invocation = amendDocumentCommand.invoke(
+        capabilityRegistryV1,
+        [grant],
+        { tenantId, scope: {} },
+        { versions, version: execution(evidence) },
+      );
     } catch (error) {
       failure = error;
     }
     observations.push({
-      branch: 'mismatched-3-2', requestedEvidenceVersion: 3, submittedVersion: 2,
-      accepted: invocation !== undefined, decision: invocation?.decision, result: invocation?.result,
+      branch: 'mismatched-3-2',
+      requestedEvidenceVersion: 3,
+      submittedVersion: 2,
+      accepted: invocation !== undefined,
+      decision: invocation?.decision,
+      result: invocation?.result,
       refusalName: failure instanceof Error ? failure.name : null,
       callerHistoryUnchanged: JSON.stringify(versions) === JSON.stringify(before),
     });
@@ -114,7 +163,10 @@ describe('PKG105 real signed evidence version binding under explicit 2->2 mappin
     expect(versions).toEqual(before);
     expect(currentVersion(versions)).toEqual(before[0]);
     expect(evidence).toEqual(evidenceBefore);
-    expect(failure, 'signed evidence.versionNo3 must not become esign-execution.versionNo2').toBeInstanceOf(DocumentError);
+    expect(
+      failure,
+      'signed evidence.versionNo3 must not become esign-execution.versionNo2',
+    ).toBeInstanceOf(DocumentError);
     expect(invocation).toBeUndefined();
   });
 });

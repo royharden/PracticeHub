@@ -39,7 +39,12 @@ describe('cadence due observation', () => {
   it('returns registered ids from DrillScheduler.due when no last instant is stored', () => {
     const definitions = kinds.map((kind) => definition(kind));
     const before = structuredClone(definitions);
-    const dueIds = ['synthetic-failover', 'synthetic-restore', 'synthetic-kill-switch', 'synthetic-degraded'];
+    const dueIds = [
+      'synthetic-failover',
+      'synthetic-restore',
+      'synthetic-kill-switch',
+      'synthetic-degraded',
+    ];
     expect(producerDue(definitions, 1000, new Map())).toEqual(dueIds);
     const OriginalScheduler = schedulerModule.DrillScheduler;
     const OriginalInject = injectModule.Wp033InjectDouble;
@@ -50,16 +55,20 @@ describe('cadence due observation', () => {
     const run = vi.spyOn(DrillScheduler.prototype, 'run');
     const railObserve = vi.spyOn(Wp028RailDouble.prototype, 'observe');
     const inject = vi.spyOn(Wp033InjectDouble.prototype, 'inject');
-    const schedulers = vi.spyOn(schedulerModule, 'DrillScheduler').mockImplementation(function (registry, rails, injects) {
-      const created = new OriginalScheduler(registry, rails, injects);
-      createdSchedulers.push(created);
-      return created;
-    });
-    const injectDoubles = vi.spyOn(injectModule, 'Wp033InjectDouble').mockImplementation(function () {
-      const created = new OriginalInject();
-      createdInjects.push(created);
-      return created;
-    });
+    const schedulers = vi
+      .spyOn(schedulerModule, 'DrillScheduler')
+      .mockImplementation(function (registry, rails, injects) {
+        const created = new OriginalScheduler(registry, rails, injects);
+        createdSchedulers.push(created);
+        return created;
+      });
+    const injectDoubles = vi
+      .spyOn(injectModule, 'Wp033InjectDouble')
+      .mockImplementation(function () {
+        const created = new OriginalInject();
+        createdInjects.push(created);
+        return created;
+      });
 
     const result = observeCadenceDue({ definitions, nowMs: 1000 });
 
@@ -148,7 +157,10 @@ describe('cadence due observation', () => {
       { ...base, definitions: [{ ...definition('failover'), kind: 'other' }] },
       {
         ...base,
-        definitions: [definition('failover'), { ...definition('restore'), drillId: 'synthetic-failover' }],
+        definitions: [
+          definition('failover'),
+          { ...definition('restore'), drillId: 'synthetic-failover' },
+        ],
       },
     ];
     for (const input of cases) {

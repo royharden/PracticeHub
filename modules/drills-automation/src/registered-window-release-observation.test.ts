@@ -48,9 +48,16 @@ describe('registered window release observation', () => {
   });
 
   it('reports the real predicate when one run is release-blocking and not passed', () => {
-    const evidence = runs().map((run, index) => index === 0
-      ? { ...run, verdict: 'failed' as const, releaseBlocking: true, finding: 'failed:synthetic-failover' }
-      : run);
+    const evidence = runs().map((run, index) =>
+      index === 0
+        ? {
+            ...run,
+            verdict: 'failed' as const,
+            releaseBlocking: true,
+            finding: 'failed:synthetic-failover',
+          }
+        : run,
+    );
     const result = observe(registry(), window, evidence);
     if (result.label === 'registry-refused') throw new Error('expected a reported assessment');
     expect(result.label).toBe('observed');

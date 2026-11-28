@@ -7,12 +7,18 @@ import { releaseBlocked } from './release-gate.js';
 import type { DrillRegistry } from './registry.js';
 import type { DrillRun } from './types.js';
 
-type ReportedAssessment = Exclude<RegisteredDrillWindowAssessment, { readonly status: 'registry-refused' }>;
+type ReportedAssessment = Exclude<
+  RegisteredDrillWindowAssessment,
+  { readonly status: 'registry-refused' }
+>;
 
 export type RegisteredWindowReleaseObservation =
   | {
       readonly label: 'registry-refused';
-      readonly assessment: Extract<RegisteredDrillWindowAssessment, { readonly status: 'registry-refused' }>;
+      readonly assessment: Extract<
+        RegisteredDrillWindowAssessment,
+        { readonly status: 'registry-refused' }
+      >;
     }
   | {
       readonly label: 'observed' | 'disagreement';

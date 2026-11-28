@@ -16,11 +16,16 @@ function isBlank(value: string): boolean {
 }
 
 /** Observe the producer skipped-run shape. This does not schedule or release. */
-export function observeSkippedRun(definition: unknown, scheduledAt: unknown): SkippedRunObservation {
-  if (!isRecord(definition) || typeof scheduledAt !== 'string' || isBlank(scheduledAt)) return refused;
+export function observeSkippedRun(
+  definition: unknown,
+  scheduledAt: unknown,
+): SkippedRunObservation {
+  if (!isRecord(definition) || typeof scheduledAt !== 'string' || isBlank(scheduledAt))
+    return refused;
   const drillId = definition['drillId'];
   if (typeof drillId !== 'string' || isBlank(drillId)) return refused;
-  if (definition['contractId'] !== 'drill-registry/v1' || definition['synthetic'] !== true) return refused;
+  if (definition['contractId'] !== 'drill-registry/v1' || definition['synthetic'] !== true)
+    return refused;
   return {
     status: 'observed',
     run: skippedFinding(definition as unknown as DrillDefinition, scheduledAt),

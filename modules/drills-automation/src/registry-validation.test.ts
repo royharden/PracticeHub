@@ -94,11 +94,14 @@ describe('DrillRegistry definition boundary', () => {
     expect(registry.all()).toEqual([]);
   });
 
-  it.each([false, 'true', 1, null, undefined])('requires literal synthetic true, not %p', (synthetic) => {
-    const registry = new DrillRegistry();
-    expect(refusal(registry, { ...definition(), synthetic }).code).toBe('synthetic');
-    expect(registry.all()).toEqual([]);
-  });
+  it.each([false, 'true', 1, null, undefined])(
+    'requires literal synthetic true, not %p',
+    (synthetic) => {
+      const registry = new DrillRegistry();
+      expect(refusal(registry, { ...definition(), synthetic }).code).toBe('synthetic');
+      expect(registry.all()).toEqual([]);
+    },
+  );
 
   it.each([null, undefined, [], 'drill', 1, true, () => undefined])(
     'refuses non-definition input %p with a bounded domain error',
@@ -158,7 +161,8 @@ describe('DrillRegistry definition boundary', () => {
       registry.register(definition({ kind: 'restore' }));
       registry.register(definition({ drillId: 'drill:second', kind: 'degraded' }));
       const before = registry.all();
-      const input: object = placement === 'inherited' ? Object.create(definition()) as object : {};
+      const input: object =
+        placement === 'inherited' ? (Object.create(definition()) as object) : {};
       if (placement === 'nonenumerable') {
         for (const [field, value] of Object.entries(definition())) {
           Object.defineProperty(input, field, { value, enumerable: false });
@@ -210,41 +214,47 @@ describe('DrillRegistry definition boundary', () => {
     expect(registry.kindsCovered()).toEqual(['restore']);
   });
 
-  it.each(fields)('refuses an initially invalid %s getter without replacement', (field, code, invalid) => {
-    const registry = new DrillRegistry();
-    registry.register(definition());
-    const prior = registry.require('drill:base');
-    const input = definition();
-    let reads = 0;
-    Object.defineProperty(input, field, {
-      enumerable: true,
-      get: () => (++reads === 1 ? invalid : prior[field]),
-    });
-    expect(refusal(registry, input).code).toBe(code);
-    expect(reads).toBe(1);
-    expect(registry.require('drill:base')).toBe(prior);
-    expect(registry.all()).toEqual([prior]);
-  });
+  it.each(fields)(
+    'refuses an initially invalid %s getter without replacement',
+    (field, code, invalid) => {
+      const registry = new DrillRegistry();
+      registry.register(definition());
+      const prior = registry.require('drill:base');
+      const input = definition();
+      let reads = 0;
+      Object.defineProperty(input, field, {
+        enumerable: true,
+        get: () => (++reads === 1 ? invalid : prior[field]),
+      });
+      expect(refusal(registry, input).code).toBe(code);
+      expect(reads).toBe(1);
+      expect(registry.require('drill:base')).toBe(prior);
+      expect(registry.all()).toEqual([prior]);
+    },
+  );
 
-  it.each(['required', 'extra'])('bounds a throwing %s getter without changing prior state', (location) => {
-    const registry = new DrillRegistry();
-    registry.register(definition());
-    const prior = registry.require('drill:base');
-    const marker = 'getter-input-and-error-never-echoed';
-    const input = definition();
-    Object.defineProperty(input, location === 'required' ? 'synthetic' : 'extra', {
-      enumerable: true,
-      get: () => {
-        throw new Error(marker);
-      },
-    });
-    const error = refusal(registry, input);
-    expect(error.code).toBe('definition');
-    expect(error.message).toBe('definition could not be copied');
-    expect(error.message).not.toContain(marker);
-    expect(registry.require('drill:base')).toBe(prior);
-    expect(registry.all()).toEqual([prior]);
-  });
+  it.each(['required', 'extra'])(
+    'bounds a throwing %s getter without changing prior state',
+    (location) => {
+      const registry = new DrillRegistry();
+      registry.register(definition());
+      const prior = registry.require('drill:base');
+      const marker = 'getter-input-and-error-never-echoed';
+      const input = definition();
+      Object.defineProperty(input, location === 'required' ? 'synthetic' : 'extra', {
+        enumerable: true,
+        get: () => {
+          throw new Error(marker);
+        },
+      });
+      const error = refusal(registry, input);
+      expect(error.code).toBe('definition');
+      expect(error.message).toBe('definition could not be copied');
+      expect(error.message).not.toContain(marker);
+      expect(registry.require('drill:base')).toBe(prior);
+      expect(registry.all()).toEqual([prior]);
+    },
+  );
 
   it('accepts own enumerable data on a null-prototype object', () => {
     const input = Object.assign(Object.create(null) as DrillDefinition, definition());

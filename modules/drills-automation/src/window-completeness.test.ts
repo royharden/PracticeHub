@@ -295,7 +295,6 @@ it('never mutates frozen inputs and does not return input slot aliases', () => {
   expect(assessDrillWindow(expected, runs)).toEqual(result);
 });
 
-
 describe('numeric array inspection regressions', () => {
   it('blocks a failed matching duplicate hidden by caller-owned runs.entries', () => {
     // RV18-PKG04-C1: replacement enumeration must not hide supplied failed evidence.
@@ -389,24 +388,21 @@ describe('numeric array inspection regressions', () => {
     });
   });
 
-  it.each(['expected', 'runs'] as const)(
-    'sanitizes a throwing numeric %s position',
-    (target) => {
-      const expected = window();
-      const runs = passingRuns();
-      Object.defineProperty(target === 'expected' ? expected : runs, '4', {
-        get: () => {
-          throw new Error('synthetic-numeric-access-sentinel');
-        },
-      });
+  it.each(['expected', 'runs'] as const)('sanitizes a throwing numeric %s position', (target) => {
+    const expected = window();
+    const runs = passingRuns();
+    Object.defineProperty(target === 'expected' ? expected : runs, '4', {
+      get: () => {
+        throw new Error('synthetic-numeric-access-sentinel');
+      },
+    });
 
-      const result = assessDrillWindow(expected, runs);
-      expect(result).toEqual({
-        blocked: true,
-        issues: [{ code: 'INPUT_INSPECTION_FAILED' }],
-        findings: [],
-      });
-      expect(JSON.stringify(result)).not.toContain('synthetic-numeric-access-sentinel');
-    },
-  );
+    const result = assessDrillWindow(expected, runs);
+    expect(result).toEqual({
+      blocked: true,
+      issues: [{ code: 'INPUT_INSPECTION_FAILED' }],
+      findings: [],
+    });
+    expect(JSON.stringify(result)).not.toContain('synthetic-numeric-access-sentinel');
+  });
 });
