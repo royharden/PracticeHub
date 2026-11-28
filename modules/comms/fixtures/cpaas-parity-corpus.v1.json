@@ -1,0 +1,488 @@
+{
+  "corpusVersion": "cpaas-parity-v1",
+  "synthetic": true,
+  "description": "Provider-neutral black-box parity corpus (WP-044). Every case names the rails it applies to; a case naming both RAIL-004 and RAIL-009 must pass byte-for-byte identical assertions against both adapters' real clients, driven through each rail's own envelope grammar by a fake transport. Neutral request fields (tenantId, threadId, messageId, attemptId, requestedAt, contentRef) are mapped by each package's parity.test.ts into that rail's own request shape; `requestPatch` overrides the FINAL rail-specific request object by its real field names, so a patch naming `owningAddressRef` only ever applies when RAIL-004 is under test and a patch naming `opaqueNotificationRef`/`templateRef`/etc only ever applies for RAIL-009.",
+  "cases": [
+    {
+      "caseId": "request-validation-rail004-missing-owning-address",
+      "description": "cpaas-b request validation: an empty owningAddressRef is refused before the transport is ever called.",
+      "rails": ["RAIL-004"],
+      "requestPatch": { "RAIL-004": { "owningAddressRef": "" } },
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "owningAddressRef" }
+    },
+    {
+      "caseId": "request-validation-rail004-bad-authority-epoch",
+      "description": "cpaas-b request validation: a negative authorityEpoch is refused before the transport is ever called.",
+      "rails": ["RAIL-004"],
+      "requestPatch": { "RAIL-004": { "authorityEpoch": -1 } },
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "authorityEpoch" }
+    },
+    {
+      "caseId": "request-validation-rail009-missing-template-ref",
+      "description": "esp request validation: a missing templateRef is refused before the transport is ever called.",
+      "rails": ["RAIL-009"],
+      "requestPatch": { "RAIL-009": { "templateRef": "" } },
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "templateRef" }
+    },
+    {
+      "caseId": "request-validation-rail009-ungoverned-field",
+      "description": "REQ-COMM-007 AC2/EX1: an ordinary-email request carrying any field outside the allowlist (here, a subject line) is refused before the transport is ever called.",
+      "rails": ["RAIL-009"],
+      "requestPatch": { "RAIL-009": { "__extra": { "subject": "Your appointment is tomorrow" } } },
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "ungoverned field subject" }
+    },
+    {
+      "caseId": "request-validation-rail009-non-opaque-reference",
+      "description": "REQ-COMM-007 AC1: an ordinary-email request whose content reference is not an opaque `notification:` pointer is refused before the transport is ever called.",
+      "rails": ["RAIL-009"],
+      "requestPatch": { "RAIL-009": { "opaqueNotificationRef": "diagnosis:flu" } },
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "opaque notification reference" }
+    },
+    {
+      "caseId": "correlation-idempotency-key-mismatch",
+      "description": "A response idempotency key that does not match the tenant/message/attempt this client computed is refused (tenant/attempt correlation mismatch).",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": { "responseOverrides": { "idempotencyKey": "some-other-attempts-key" } },
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "does not correlate" }
+    },
+    {
+      "caseId": "version-drift",
+      "description": "A response vendor version that drifted from the pinned contract is refused.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": { "responseOverrides": { "vendorVersion": "drift" } },
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "vendor version drifted" }
+    },
+    {
+      "caseId": "malformed-envelope-not-an-object",
+      "description": "A raw transport reply that is not an object at all is refused as a malformed envelope.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": { "rawIsMalformed": true },
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "malformed envelope" }
+    },
+    {
+      "caseId": "malformed-response-not-an-object",
+      "description": "A well-formed synthetic envelope whose `response` is not an object is refused as a malformed response.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": { "responseIsMalformed": true },
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "malformed response" }
+    },
+    {
+      "caseId": "wrong-rail-id",
+      "description": "A response claiming a different railId than the one addressed is refused.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": { "responseOverrides": { "railId": "RAIL-999" } },
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "does not belong to this rail" }
+    },
+    {
+      "caseId": "wrong-operation",
+      "description": "A response claiming a different operation than the one requested is refused.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": { "responseOverrides": { "operation": "some-other-operation" } },
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "operation does not match" }
+    },
+    {
+      "caseId": "non-synthetic-envelope",
+      "description": "An envelope not watermarked synthetic is refused even if its response looks otherwise valid.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": { "envelopeOverrides": { "synthetic": false } },
+      "expect": {
+        "outcome": "refusal",
+        "refusalMessagePattern": "envelope is not marked synthetic"
+      }
+    },
+    {
+      "caseId": "non-synthetic-response",
+      "description": "A response not watermarked synthetic is refused even if its envelope looks otherwise valid.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": { "responseOverrides": { "synthetic": false } },
+      "expect": {
+        "outcome": "refusal",
+        "refusalMessagePattern": "response is not marked synthetic"
+      }
+    },
+    {
+      "caseId": "unknown-status",
+      "description": "A status string outside the closed ProviderStatus vocabulary is refused.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": { "responseOverrides": { "status": "delivered-somehow" } },
+      "expect": {
+        "outcome": "refusal",
+        "refusalMessagePattern": "status is not in the closed vocabulary"
+      }
+    },
+    {
+      "caseId": "unknown-effect-state",
+      "description": "An effectState string outside the closed EffectState vocabulary is refused.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": { "responseOverrides": { "effectState": "half-landed" } },
+      "expect": {
+        "outcome": "refusal",
+        "refusalMessagePattern": "effectState is not in the closed vocabulary"
+      }
+    },
+    {
+      "caseId": "incoherent-status-effect-state",
+      "description": "An `accepted` status paired with a `not-landed` effectState is incoherent and refused (accepted must land or partial-land).",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": { "responseOverrides": { "status": "accepted", "effectState": "not-landed" } },
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "incoherent" }
+    },
+    {
+      "caseId": "unknown-effect-without-reconciliation-flag",
+      "description": "An `unknown` effectState that does not set requiresReconciliation is refused (unknown/partial must always require reconciliation).",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": {
+        "responseOverrides": {
+          "status": "uncertain",
+          "effectState": "unknown",
+          "requiresReconciliation": false
+        }
+      },
+      "expect": {
+        "outcome": "refusal",
+        "refusalMessagePattern": "requiresReconciliation must be true"
+      }
+    },
+    {
+      "caseId": "bad-receipt-ref-type",
+      "description": "A non-string, non-null receiptRef is refused.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": { "responseOverrides": { "receiptRef": 12345 } },
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "receiptRef has the wrong type" }
+    },
+    {
+      "caseId": "bad-retry-after-seconds-type",
+      "description": "A non-number, non-null retryAfterSeconds is refused.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": {
+        "responseOverrides": {
+          "status": "throttled",
+          "effectState": "not-landed",
+          "retryAfterSeconds": "soon"
+        }
+      },
+      "expect": {
+        "outcome": "refusal",
+        "refusalMessagePattern": "retryAfterSeconds has the wrong type"
+      }
+    },
+    {
+      "caseId": "accepted-lands",
+      "description": "A clean accepted send lands one effect with its receipt present.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": {
+        "responseOverrides": {
+          "status": "accepted",
+          "effectState": "landed",
+          "requiresReconciliation": false,
+          "retryAfterSeconds": null
+        }
+      },
+      "expect": {
+        "outcome": "result",
+        "result": {
+          "status": "accepted",
+          "effectState": "landed",
+          "requiresReconciliation": false,
+          "retryAfterSeconds": null,
+          "receiptRefPresent": true
+        }
+      }
+    },
+    {
+      "caseId": "deduplicated-resolves-to-original-effect",
+      "description": "A deduplicated redelivery resolves to the original landed effect.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": {
+        "responseOverrides": {
+          "status": "deduplicated",
+          "effectState": "landed",
+          "requiresReconciliation": false,
+          "retryAfterSeconds": null
+        }
+      },
+      "expect": {
+        "outcome": "result",
+        "result": {
+          "status": "deduplicated",
+          "effectState": "landed",
+          "requiresReconciliation": false,
+          "retryAfterSeconds": null,
+          "receiptRefPresent": true
+        }
+      }
+    },
+    {
+      "caseId": "throttled-names-retry-allowance",
+      "description": "A throttled send lands no effect and names its retry allowance rather than leaving it to be guessed.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": {
+        "responseOverrides": {
+          "status": "throttled",
+          "effectState": "not-landed",
+          "requiresReconciliation": false,
+          "retryAfterSeconds": 30,
+          "receiptRef": null
+        }
+      },
+      "expect": {
+        "outcome": "result",
+        "result": {
+          "status": "throttled",
+          "effectState": "not-landed",
+          "requiresReconciliation": false,
+          "retryAfterSeconds": 30,
+          "receiptRefPresent": false
+        }
+      }
+    },
+    {
+      "caseId": "known-not-landed-rejected",
+      "description": "A business rejection lands no effect and is unambiguously known-not-landed.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": {
+        "responseOverrides": {
+          "status": "rejected",
+          "effectState": "not-landed",
+          "requiresReconciliation": false,
+          "retryAfterSeconds": null,
+          "receiptRef": null
+        }
+      },
+      "expect": {
+        "outcome": "result",
+        "result": {
+          "status": "rejected",
+          "effectState": "not-landed",
+          "requiresReconciliation": false,
+          "retryAfterSeconds": null,
+          "receiptRefPresent": false
+        }
+      }
+    },
+    {
+      "caseId": "known-not-landed-unavailable",
+      "description": "An outage response lands no effect and is unambiguously known-not-landed.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": {
+        "responseOverrides": {
+          "status": "unavailable",
+          "effectState": "not-landed",
+          "requiresReconciliation": false,
+          "retryAfterSeconds": null,
+          "receiptRef": null
+        }
+      },
+      "expect": {
+        "outcome": "result",
+        "result": {
+          "status": "unavailable",
+          "effectState": "not-landed",
+          "requiresReconciliation": false,
+          "retryAfterSeconds": null,
+          "receiptRefPresent": false
+        }
+      }
+    },
+    {
+      "caseId": "partial-effect-requires-reconciliation",
+      "description": "A partial effect always requires reconciliation and never fails over blind.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": {
+        "responseOverrides": {
+          "status": "accepted",
+          "effectState": "partial",
+          "requiresReconciliation": true,
+          "retryAfterSeconds": null
+        }
+      },
+      "expect": {
+        "outcome": "result",
+        "result": {
+          "status": "accepted",
+          "effectState": "partial",
+          "requiresReconciliation": true,
+          "retryAfterSeconds": null,
+          "receiptRefPresent": true
+        }
+      }
+    },
+    {
+      "caseId": "unknown-effect-requires-reconciliation",
+      "description": "An unknown effect always requires reconciliation and never fails over blind.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": {
+        "responseOverrides": {
+          "status": "uncertain",
+          "effectState": "unknown",
+          "requiresReconciliation": true,
+          "retryAfterSeconds": null,
+          "receiptRef": null
+        }
+      },
+      "expect": {
+        "outcome": "result",
+        "result": {
+          "status": "uncertain",
+          "effectState": "unknown",
+          "requiresReconciliation": true,
+          "retryAfterSeconds": null,
+          "receiptRefPresent": false
+        }
+      }
+    },
+    {
+      "caseId": "restart-replay-same-key-deduplicates-no-second-effect",
+      "description": "A caller that persisted its send intent and replays after a restart recomputes the SAME idempotency key; the rail resolves it to the original effect (deduplicated) rather than a second send. Modeled as two sends from two independently constructed client instances against the same tenant/message/attempt.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "transport": {
+        "responseOverrides": {
+          "status": "accepted",
+          "effectState": "landed",
+          "requiresReconciliation": false,
+          "retryAfterSeconds": null
+        }
+      },
+      "secondSend": {
+        "transport": {
+          "responseOverrides": {
+            "status": "deduplicated",
+            "effectState": "landed",
+            "requiresReconciliation": false,
+            "retryAfterSeconds": null
+          }
+        }
+      },
+      "expect": {
+        "outcome": "result-sequence",
+        "results": [
+          {
+            "status": "accepted",
+            "effectState": "landed",
+            "requiresReconciliation": false,
+            "retryAfterSeconds": null,
+            "receiptRefPresent": true
+          },
+          {
+            "status": "deduplicated",
+            "effectState": "landed",
+            "requiresReconciliation": false,
+            "retryAfterSeconds": null,
+            "receiptRefPresent": true
+          }
+        ],
+        "sameIdempotencyKey": true
+      }
+    },
+    {
+      "caseId": "late-receipt",
+      "description": "A receipt observed well after the original send is still drained and reported, not folded away.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "priorSend": true,
+      "receipts": [{ "outcome": "delivered", "sequence": 5, "emittedAt": "2026-01-03T00:00:00Z" }],
+      "expect": { "outcome": "receipts", "receiptOutcomes": ["delivered"] }
+    },
+    {
+      "caseId": "duplicate-receipt-kept-as-separate-record",
+      "description": "Two receipt events for the same effect are both kept as separate records; the client never folds them (the app does).",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "priorSend": true,
+      "receipts": [
+        { "outcome": "delivered", "sequence": 1, "emittedAt": "2026-01-01T00:00:01Z" },
+        { "outcome": "delivered", "sequence": 2, "emittedAt": "2026-01-01T00:00:02Z" }
+      ],
+      "expect": { "outcome": "receipts", "receiptOutcomes": ["delivered", "delivered"] }
+    },
+    {
+      "caseId": "out-of-order-receipts-preserved-in-delivery-order",
+      "description": "Receipts drained out of sequence order are returned in the order the transport delivered them; the client does not resequence them (the app does).",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "priorSend": true,
+      "receipts": [
+        { "outcome": "delivered", "sequence": 5, "emittedAt": "2026-01-01T00:00:05Z" },
+        { "outcome": "delivered", "sequence": 2, "emittedAt": "2026-01-01T00:00:02Z" }
+      ],
+      "expect": { "outcome": "receipts", "receiptOutcomes": ["delivered", "delivered"] }
+    },
+    {
+      "caseId": "stop-receipt",
+      "description": "A STOP receipt is drained like any other outcome; suppression propagation is a downstream consumer's job, not this client's.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "priorSend": true,
+      "receipts": [{ "outcome": "stop", "sequence": 1, "emittedAt": "2026-01-01T00:00:01Z" }],
+      "expect": { "outcome": "receipts", "receiptOutcomes": ["stop"] }
+    },
+    {
+      "caseId": "esp-bounce-and-complaint-receipts-mapped-to-closed-vocabulary",
+      "description": "ESP-specific: the raw provider bounce/complaint receipt outcomes are mapped at the edge into the closed bounced/complained vocabulary.",
+      "rails": ["RAIL-009"],
+      "priorSend": true,
+      "receipts": [
+        { "outcome": "bounce", "sequence": 1, "emittedAt": "2026-01-01T00:00:01Z" },
+        { "outcome": "complaint", "sequence": 2, "emittedAt": "2026-01-02T00:00:01Z" }
+      ],
+      "expect": { "outcome": "receipts", "receiptOutcomes": ["bounced", "complained"] }
+    },
+    {
+      "caseId": "receipt-non-synthetic-refused",
+      "description": "A receipt not watermarked synthetic is refused.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "priorSend": true,
+      "receipts": [
+        {
+          "outcome": "delivered",
+          "sequence": 1,
+          "emittedAt": "2026-01-01T00:00:01Z",
+          "syntheticOverride": false
+        }
+      ],
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "receipt is not marked synthetic" }
+    },
+    {
+      "caseId": "receipt-cross-rail-refused",
+      "description": "A receipt claiming a different rail than the one it was drained from is refused.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "priorSend": true,
+      "receipts": [
+        {
+          "outcome": "delivered",
+          "sequence": 1,
+          "emittedAt": "2026-01-01T00:00:01Z",
+          "railIdOverride": "RAIL-777"
+        }
+      ],
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "does not belong to this rail" }
+    },
+    {
+      "caseId": "receipt-uncorrelated-refused",
+      "description": "A receipt whose idempotency key correlates to no attempt this client instance ever sent is refused rather than guessed at.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "priorSend": false,
+      "receipts": [
+        {
+          "outcome": "delivered",
+          "sequence": 1,
+          "emittedAt": "2026-01-01T00:00:01Z",
+          "idempotencyKeyOverride": "never-sent-attempt"
+        }
+      ],
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "correlates to no attempt" }
+    },
+    {
+      "caseId": "receipts-envelope-malformed",
+      "description": "A raw receipts-drain reply that is not an object at all is refused.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "priorSend": true,
+      "receiptsEnvelopeRaw": "not-an-object",
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "malformed receipts envelope" }
+    },
+    {
+      "caseId": "receipts-array-malformed",
+      "description": "A receipts envelope whose receipts field is not an array is refused.",
+      "rails": ["RAIL-004", "RAIL-009"],
+      "priorSend": true,
+      "receiptsArrayRaw": "not-an-array",
+      "expect": { "outcome": "refusal", "refusalMessagePattern": "did not carry a receipts array" }
+    }
+  ]
+}

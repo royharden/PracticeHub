@@ -1,0 +1,14 @@
+{
+  "requirement": "REQ-COMM-016",
+  "synthetic": true,
+  "cases": [
+    { "class": "HAPPY", "probe": "landed-send-emits-no-milestone-event", "clauses": ["EX1"] },
+    { "class": "FAILURE", "probe": "accepted-is-not-delivered", "clauses": ["EX1"] },
+    {
+      "class": "BOUNDARY",
+      "probe": "imported-delivered-status-proves-nothing",
+      "clauses": ["EX1"]
+    },
+    { "class": "RECOVERY", "probe": "reissue-keeps-original-obligation-open", "clauses": ["EX1"] }
+  ]
+}

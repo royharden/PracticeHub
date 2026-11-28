@@ -1,0 +1,22 @@
+{
+  "requirement": "REQ-COMM-023",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "stop-halts-text-and-continues-care-by-voice",
+      "clauses": ["AC1", "AC3"]
+    },
+    {
+      "class": "FAILURE",
+      "probe": "no-reachable-channel-escalates-not-dropped",
+      "clauses": ["EX1"]
+    },
+    {
+      "class": "BOUNDARY",
+      "probe": "single-confirmation-and-stop-scope-edge",
+      "clauses": ["AC2", "AC1"]
+    },
+    { "class": "RECOVERY", "probe": "inbound-after-stop-readable-for-triage", "clauses": ["EX2"] }
+  ]
+}

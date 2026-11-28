@@ -1,0 +1,14 @@
+{
+  "requirement": "REQ-COMM-028",
+  "synthetic": true,
+  "cases": [
+    { "class": "HAPPY", "probe": "pto-reassignment-carries-full-context", "clauses": ["AC2"] },
+    { "class": "FAILURE", "probe": "owned-item-without-context-refused", "clauses": ["AC2"] },
+    {
+      "class": "BOUNDARY",
+      "probe": "duplicate-or-empty-coverage-plan-refused",
+      "clauses": ["AC2"]
+    },
+    { "class": "RECOVERY", "probe": "coverage-reassignment-folds-to-coverer", "clauses": ["AC2"] }
+  ]
+}

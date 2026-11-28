@@ -1,0 +1,14 @@
+{
+  "requirement": "REQ-COMM-037",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "explicit-confirmation-releases-low-confidence-send",
+      "clauses": ["AC2", "AC3"]
+    },
+    { "class": "FAILURE", "probe": "phi-never-auto-sends-on-low-confidence", "clauses": ["EX1"] },
+    { "class": "BOUNDARY", "probe": "destination-mismatch-logs-near-miss", "clauses": ["AC4"] },
+    { "class": "RECOVERY", "probe": "port-mid-conversation-severs-outbound", "clauses": ["EX2"] }
+  ]
+}

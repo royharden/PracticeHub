@@ -35,7 +35,10 @@ const common = {
   synthetic: true,
 } as const;
 
-function grantedLog(): readonly ConsentEvent[] {
+const afterRequest = (seconds: number): string =>
+  new Date(Date.parse(occurredAt) + seconds * 1000).toISOString();
+
+function grantedLog(expiresAt?: string): readonly ConsentEvent[] {
   return appendConsentEvent([], {
     ...common,
     action: 'grant',
@@ -43,16 +46,20 @@ function grantedLog(): readonly ConsentEvent[] {
     consentEventId: 'fence-grant',
     effectiveAt: '2026-09-12T16:00:00.000Z',
     evidenceRef: 'fence:synthetic-grant',
+    ...(expiresAt === undefined ? {} : { expiresAt }),
   }).log;
 }
 
-function revoke(log: readonly ConsentEvent[]): readonly ConsentEvent[] {
+function revoke(
+  log: readonly ConsentEvent[],
+  effectiveAt = '2026-09-12T16:02:00.000Z',
+): readonly ConsentEvent[] {
   return appendConsentEvent(log, {
     ...common,
     action: 'revoke',
     source: 'sms_keyword',
     consentEventId: 'fence-revoke',
-    effectiveAt: '2026-09-12T16:02:00.000Z',
+    effectiveAt,
   }).log;
 }
 
@@ -71,8 +78,13 @@ const accepted: MessageSendResult = {
 function harness(options: {
   readonly onAudit?: (log: readonly ConsentEvent[]) => readonly ConsentEvent[];
   readonly read?: (log: readonly ConsentEvent[]) => Promise<ConsentStateRow | null>;
+  /** The clock at the send attempt; the request instant when not given. */
+  readonly now?: string;
+  readonly initial?: readonly ConsentEvent[];
 }) {
-  let log = grantedLog();
+  const initial = options.initial ?? grantedLog();
+  let log = initial;
+  const readAsOf: string[] = [];
   const audits: ConsentAuditInput[] = [];
   const order: string[] = [];
   let transportCalls = 0;
@@ -92,10 +104,15 @@ function harness(options: {
       return Promise.resolve();
     },
     appendTaskEventsOnce: () => Promise.reject(new Error('no holding work expected')),
-    readConsentAtAttempt: () => {
+    // A point-in-time binding: it folds the ledger as of the instant it is asked for.
+    readConsentAtAttempt: (attempt) => {
       order.push('read');
-      return options.read ? options.read(log) : Promise.resolve(current(log));
+      readAsOf.push(attempt.asOf);
+      return options.read
+        ? options.read(log)
+        : Promise.resolve(reconstructStateAt(log, personRef, scope, attempt.asOf));
     },
+    now: () => options.now ?? occurredAt,
   } satisfies AccountableMessagePorts;
   const send = () =>
     sendAccountableMessage(ports, {
@@ -113,8 +130,8 @@ function harness(options: {
         personRef,
         channel: 'sms',
         purpose: 'operations',
-        // The caller's snapshot, taken before the revocation.
-        state: current(grantedLog()),
+        // The caller's snapshot, taken at the request, before anything moves.
+        state: current(initial),
         urgency: 'routine',
         asOf: occurredAt,
         actorRef: 'fence-worker',
@@ -126,7 +143,7 @@ function harness(options: {
       payloadRef: 'payload:fence',
       occurredAt,
     });
-  return { send, audits, order, transportCalls: () => transportCalls };
+  return { send, audits, order, readAsOf, transportCalls: () => transportCalls };
 }
 
 describe('send-attempt consent fence', () => {
@@ -140,6 +157,27 @@ describe('send-attempt consent fence', () => {
     expect(h.audits.map((audit) => audit.decision)).toEqual(['allow', 'deny']);
     expect(h.audits.filter((audit) => audit.decision === 'deny')).toHaveLength(1);
     expect(outcome.taskEvents).toEqual([]);
+  });
+
+  it('a revocation dated after the request but on the ledger before the send is refused: the re-read uses the attempt clock', async () => {
+    const h = harness({
+      onAudit: (log) => revoke(log, afterRequest(1)),
+      now: afterRequest(2),
+    });
+    const outcome = await h.send();
+    expect(h.transportCalls()).toBe(0);
+    expect(outcome.rail).toBeNull();
+    expect(outcome.consent.reason).toBe('opted-out');
+    expect(h.readAsOf).toEqual([afterRequest(2)]);
+    expect(h.audits.map((audit) => audit.decision)).toEqual(['allow', 'deny']);
+  });
+
+  it('consent that expires between the request and the send is refused', async () => {
+    const h = harness({ initial: grantedLog(afterRequest(1)), now: afterRequest(2) });
+    const outcome = await h.send();
+    expect(h.transportCalls()).toBe(0);
+    expect(outcome.consent.reason).toBe('consent-expired');
+    expect(h.audits.map((audit) => audit.decision)).toEqual(['allow', 'deny']);
   });
 
   it('unchanged consent sends once: the re-read is the last step before the transport and adds no audit', async () => {
@@ -162,6 +200,7 @@ describe('send-attempt consent fence', () => {
         },
         appendTaskEventsOnce: () => Promise.reject(new Error('no holding work expected')),
         readConsentAtAttempt: () => Promise.reject(new Error('must not read')),
+        now: () => occurredAt,
       },
       {
         thread: openThread({

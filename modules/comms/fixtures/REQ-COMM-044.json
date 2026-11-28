@@ -1,0 +1,18 @@
+{
+  "requirement": "REQ-COMM-044",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "published-version-supersedes-and-only-current-sends",
+      "clauses": ["AC2", "EX1", "AC1"]
+    },
+    { "class": "FAILURE", "probe": "ad-hoc-template-blocked-with-work", "clauses": ["EX1"] },
+    { "class": "BOUNDARY", "probe": "merge-field-leak-freezes-version", "clauses": ["AC3", "EX2"] },
+    {
+      "class": "RECOVERY",
+      "probe": "concurrent-edits-serialized-without-bypass",
+      "clauses": ["EX3", "AC4"]
+    }
+  ]
+}

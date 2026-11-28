@@ -1,0 +1,22 @@
+{
+  "requirement": "REQ-COMM-009",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "low-scored-intake-visible-in-pool-with-due-clock",
+      "clauses": ["AC1"]
+    },
+    { "class": "FAILURE", "probe": "low-score-ages-on-same-clock-as-urgent", "clauses": ["AC2"] },
+    {
+      "class": "BOUNDARY",
+      "probe": "low-scored-intake-breaches-at-due-instant",
+      "clauses": ["AC2"]
+    },
+    {
+      "class": "RECOVERY",
+      "probe": "duplicate-delivery-never-resets-aging",
+      "clauses": ["AC1", "AC2"]
+    }
+  ]
+}

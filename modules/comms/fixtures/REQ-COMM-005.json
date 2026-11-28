@@ -1,0 +1,22 @@
+{
+  "requirement": "REQ-COMM-005",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "marketing-stop-leaves-treatment-sending",
+      "clauses": ["AC3", "AC4"]
+    },
+    {
+      "class": "FAILURE",
+      "probe": "stop-effective-between-attempts-blocks-failover",
+      "clauses": ["AC2", "EX2"]
+    },
+    { "class": "BOUNDARY", "probe": "stop-zero-grace-at-effective-instant", "clauses": ["AC2"] },
+    {
+      "class": "RECOVERY",
+      "probe": "propagation-cancels-every-queue-and-sweeps-leak",
+      "clauses": ["AC2", "AC5", "EX1"]
+    }
+  ]
+}

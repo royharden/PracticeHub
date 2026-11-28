@@ -1,0 +1,22 @@
+{
+  "requirement": "REQ-COMM-018",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "unmatched-sender-queued-to-pool-with-timer",
+      "clauses": ["AC9", "EX1"]
+    },
+    {
+      "class": "FAILURE",
+      "probe": "multi-match-never-attached-by-guess",
+      "clauses": ["EX1", "EX3"]
+    },
+    {
+      "class": "BOUNDARY",
+      "probe": "automated-ack-never-stops-first-response",
+      "clauses": ["EX2"]
+    },
+    { "class": "RECOVERY", "probe": "unverified-number-flagged-then-certified", "clauses": ["EX3"] }
+  ]
+}

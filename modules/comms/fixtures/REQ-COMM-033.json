@@ -1,0 +1,14 @@
+{
+  "requirement": "REQ-COMM-033",
+  "synthetic": true,
+  "cases": [
+    { "class": "HAPPY", "probe": "after-hours-ack-sets-expectation-with-911", "clauses": ["AC2"] },
+    { "class": "FAILURE", "probe": "lapsed-sla-escalates-internally", "clauses": ["AC3"] },
+    { "class": "BOUNDARY", "probe": "escalation-waits-for-the-target-minute", "clauses": ["AC3"] },
+    {
+      "class": "RECOVERY",
+      "probe": "urgent-ack-redirects-to-emergency-at-any-hour",
+      "clauses": ["AC2", "AC1", "EX1"]
+    }
+  ]
+}

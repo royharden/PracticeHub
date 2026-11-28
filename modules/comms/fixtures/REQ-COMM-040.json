@@ -1,0 +1,18 @@
+{
+  "requirement": "REQ-COMM-040",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "exhausted-chain-pages-all-and-hands-off",
+      "clauses": ["AC1", "AC2", "AC3"]
+    },
+    {
+      "class": "FAILURE",
+      "probe": "answering-service-unreachable-no-human-reached",
+      "clauses": ["EX1"]
+    },
+    { "class": "BOUNDARY", "probe": "only-clinical-ack-stops-paging", "clauses": ["EX2", "AC4"] },
+    { "class": "RECOVERY", "probe": "paging-vendor-down-switches-to-voice", "clauses": ["EX3"] }
+  ]
+}

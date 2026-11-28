@@ -1,0 +1,10 @@
+{
+  "requirement": "REQ-COMM-021",
+  "synthetic": true,
+  "cases": [
+    { "class": "HAPPY", "probe": "supervisor-force-reassign-with-context", "clauses": ["AC4"] },
+    { "class": "FAILURE", "probe": "force-reassign-without-context-refused", "clauses": ["AC4"] },
+    { "class": "BOUNDARY", "probe": "successive-reassignments-keep-one-owner", "clauses": ["AC4"] },
+    { "class": "RECOVERY", "probe": "takeover-claim-carries-thread-context", "clauses": ["AC4"] }
+  ]
+}

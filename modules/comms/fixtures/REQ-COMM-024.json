@@ -1,0 +1,14 @@
+{
+  "requirement": "REQ-COMM-024",
+  "synthetic": true,
+  "cases": [
+    { "class": "HAPPY", "probe": "queued-intent-rechecked-at-send-time", "clauses": ["AC2"] },
+    {
+      "class": "FAILURE",
+      "probe": "vendor-side-leak-routed-to-it-security",
+      "clauses": ["AC2", "EX1"]
+    },
+    { "class": "BOUNDARY", "probe": "sweep-effective-instant-edge", "clauses": ["AC2"] },
+    { "class": "RECOVERY", "probe": "reenable-only-by-explicit-logged-action", "clauses": ["EX2"] }
+  ]
+}

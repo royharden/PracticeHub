@@ -1,0 +1,26 @@
+{
+  "requirement": "REQ-COMM-013",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "wrong-person-report-freezes-cancels-and-preserves",
+      "clauses": ["AC1", "AC2"]
+    },
+    {
+      "class": "FAILURE",
+      "probe": "stop-reply-and-staff-shortcuts-never-rebind",
+      "clauses": ["EX1"]
+    },
+    {
+      "class": "BOUNDARY",
+      "probe": "independent-verification-not-before-signal",
+      "clauses": ["AC3", "EX1"]
+    },
+    {
+      "class": "RECOVERY",
+      "probe": "severed-number-quarantines-inbound-and-blocks-old-intent",
+      "clauses": ["AC3", "AC1"]
+    }
+  ]
+}

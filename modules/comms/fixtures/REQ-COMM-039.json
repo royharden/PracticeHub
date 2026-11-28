@@ -1,0 +1,22 @@
+{
+  "requirement": "REQ-COMM-039",
+  "synthetic": true,
+  "cases": [
+    { "class": "HAPPY", "probe": "second-rail-drill-preserves-continuity", "clauses": ["AC2"] },
+    {
+      "class": "FAILURE",
+      "probe": "both-rails-down-hard-failure-and-degraded-cascade",
+      "clauses": ["EX3"]
+    },
+    {
+      "class": "BOUNDARY",
+      "probe": "failover-rechecks-consent-and-cascade-consent",
+      "clauses": ["AC3", "EX2"]
+    },
+    {
+      "class": "RECOVERY",
+      "probe": "restored-rail-flushes-in-order-without-duplicates",
+      "clauses": ["AC4"]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "requirement": "REQ-COMM-019",
+  "synthetic": true,
+  "cases": [
+    { "class": "HAPPY", "probe": "tier-policy-selected-as-of-date", "clauses": ["AC2"] },
+    { "class": "FAILURE", "probe": "unknown-tier-gets-no-invented-policy", "clauses": ["AC2"] },
+    {
+      "class": "BOUNDARY",
+      "probe": "future-version-inert-until-effective-date",
+      "clauses": ["AC2"]
+    },
+    { "class": "RECOVERY", "probe": "worklist-orders-by-time-to-breach", "clauses": ["AC4"] }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "requirement": "REQ-COMM-015",
+  "synthetic": true,
+  "cases": [
+    { "class": "HAPPY", "probe": "registered-purpose-sends-on-approved-rail", "clauses": ["EX1"] },
+    { "class": "FAILURE", "probe": "unregistered-primary-never-rotates", "clauses": ["EX1"] },
+    {
+      "class": "BOUNDARY",
+      "probe": "disguised-purpose-or-pending-registration-blocks",
+      "clauses": ["EX1"]
+    },
+    {
+      "class": "RECOVERY",
+      "probe": "rail-down-fails-over-only-to-registered-rail",
+      "clauses": ["EX1"]
+    }
+  ]
+}

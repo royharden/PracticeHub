@@ -1,0 +1,18 @@
+{
+  "requirement": "REQ-COMM-026",
+  "synthetic": true,
+  "cases": [
+    { "class": "HAPPY", "probe": "patient-report-opens-structural-intake", "clauses": ["EX4"] },
+    {
+      "class": "FAILURE",
+      "probe": "patient-report-without-sent-content-refused",
+      "clauses": ["EX4"]
+    },
+    {
+      "class": "BOUNDARY",
+      "probe": "patient-report-window-must-end-by-report",
+      "clauses": ["EX4"]
+    },
+    { "class": "RECOVERY", "probe": "patient-report-freezes-later-sends", "clauses": ["EX4"] }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "requirement": "REQ-COMM-030",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "marketing-revoked-only-transactional-arrives",
+      "clauses": ["AC1"]
+    },
+    {
+      "class": "FAILURE",
+      "probe": "absent-or-carrier-stopped-consent-fails-closed",
+      "clauses": ["EX1"]
+    },
+    { "class": "BOUNDARY", "probe": "winback-stop-suppresses-marketing-only", "clauses": ["AC3"] },
+    { "class": "RECOVERY", "probe": "expired-or-imported-consent-is-no-send", "clauses": ["EX1"] }
+  ]
+}

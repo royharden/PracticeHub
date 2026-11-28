@@ -1,0 +1,18 @@
+{
+  "requirement": "REQ-COMM-038",
+  "synthetic": true,
+  "cases": [
+    { "class": "HAPPY", "probe": "consented-broadcast-sends-inside-window", "clauses": ["AC4"] },
+    {
+      "class": "FAILURE",
+      "probe": "unregistered-10dlc-purpose-blocks-broadcast",
+      "clauses": ["EX2"]
+    },
+    { "class": "BOUNDARY", "probe": "broadcast-0759-held-0800-sends", "clauses": ["AC4"] },
+    {
+      "class": "RECOVERY",
+      "probe": "pending-registration-blocks-then-registered-sends",
+      "clauses": ["EX2"]
+    }
+  ]
+}

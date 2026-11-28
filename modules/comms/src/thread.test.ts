@@ -72,6 +72,7 @@ function ports(): AccountableMessagePorts {
     },
     appendConsentAudit: vi.fn().mockResolvedValue(undefined),
     readConsentAtAttempt: vi.fn().mockResolvedValue(consentState),
+    now: () => now,
     appendTaskEventsOnce: vi.fn().mockResolvedValue(undefined),
   };
 }

@@ -1,0 +1,22 @@
+{
+  "requirement": "REQ-COMM-022",
+  "synthetic": true,
+  "cases": [
+    { "class": "HAPPY", "probe": "one-directive-blocks-every-send-path", "clauses": ["AC4"] },
+    {
+      "class": "FAILURE",
+      "probe": "ambiguous-stop-blocks-all-but-urgent-care",
+      "clauses": ["EX1", "AC4"]
+    },
+    {
+      "class": "BOUNDARY",
+      "probe": "queued-after-revocation-cancelled-scope-precise",
+      "clauses": ["AC3", "AC4"]
+    },
+    {
+      "class": "RECOVERY",
+      "probe": "propagation-replay-idempotent-and-as-of-consistent",
+      "clauses": ["AC3"]
+    }
+  ]
+}

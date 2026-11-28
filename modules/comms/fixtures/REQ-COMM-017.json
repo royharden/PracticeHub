@@ -1,0 +1,26 @@
+{
+  "requirement": "REQ-COMM-017",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "esp-bounce-folds-then-self-endpoint-permitted",
+      "clauses": ["AC1"]
+    },
+    {
+      "class": "FAILURE",
+      "probe": "financial-only-guarantor-unavailable-for-clinical",
+      "clauses": ["AC2", "EX1"]
+    },
+    {
+      "class": "BOUNDARY",
+      "probe": "proxy-expiry-instant-and-financial-scope",
+      "clauses": ["AC1"]
+    },
+    {
+      "class": "RECOVERY",
+      "probe": "new-endpoint-reevaluates-pending-without-stale-phi",
+      "clauses": ["AC3"]
+    }
+  ]
+}

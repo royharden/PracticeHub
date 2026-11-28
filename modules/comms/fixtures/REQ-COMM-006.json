@@ -1,0 +1,22 @@
+{
+  "requirement": "REQ-COMM-006",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "throttled-attempt-retries-same-key-after-hint",
+      "clauses": ["AC1"]
+    },
+    {
+      "class": "FAILURE",
+      "probe": "permanent-rejection-hard-failure-with-carrier-evidence",
+      "clauses": ["AC2"]
+    },
+    { "class": "BOUNDARY", "probe": "retry-ladder-bounds", "clauses": ["AC1", "AC2"] },
+    {
+      "class": "RECOVERY",
+      "probe": "late-delivered-receipt-cancels-fallback",
+      "clauses": ["AC3", "EX1"]
+    }
+  ]
+}

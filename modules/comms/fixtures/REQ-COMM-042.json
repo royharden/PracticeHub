@@ -1,0 +1,18 @@
+{
+  "requirement": "REQ-COMM-042",
+  "synthetic": true,
+  "cases": [
+    { "class": "HAPPY", "probe": "recall-only-on-currently-consented-channel", "clauses": ["AC2"] },
+    { "class": "FAILURE", "probe": "deceased-suppression-blocks-every-path", "clauses": ["EX2"] },
+    {
+      "class": "BOUNDARY",
+      "probe": "recall-consent-expiry-checked-at-attempt-instant",
+      "clauses": ["AC2"]
+    },
+    {
+      "class": "RECOVERY",
+      "probe": "deceased-queue-cancelled-and-grace-refused",
+      "clauses": ["EX2"]
+    }
+  ]
+}

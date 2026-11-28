@@ -48,6 +48,8 @@ export interface ConsentAttemptScope {
   readonly personRef: string;
   readonly channel: 'sms';
   readonly purpose: ConsentPurpose;
+  /** The attempt instant from `now()`, never the request's `occurredAt`. A ledger binding
+   * should return the current row; one that reads point-in-time must read at this instant. */
   readonly asOf: string;
 }
 
@@ -61,6 +63,12 @@ export interface AccountableMessagePorts {
    * of the fence.
    */
   readConsentAtAttempt(scope: ConsentAttemptScope): Promise<ConsentStateRow | null>;
+  /**
+   * The clock at the send attempt. The request's `occurredAt` is fixed when the request is
+   * built and can be older than a revocation or an expiry that is already in force when the
+   * provider is about to be called. Required.
+   */
+  now(): string;
   appendTaskEventsOnce(
     tenantId: string,
     idempotencyKey: string,
@@ -118,33 +126,36 @@ export async function sendAccountableMessage(
       throw new Error('consent state does not match the actual thread send');
     }
   };
-  const decide = (state: ConsentStateRow | null): ConsentDecision =>
+  const decide = (state: ConsentStateRow | null, at: string): ConsentDecision =>
     canSend({
       ...input.consent,
       state,
       actorRef: input.actorRef,
-      asOf: input.occurredAt,
-      occurredAt: input.occurredAt,
+      asOf: at,
+      occurredAt: at,
     });
 
   requireOwnScope(input.consent.state);
-  const consent = decide(input.consent.state);
+  const consent = decide(input.consent.state, input.occurredAt);
   await ports.appendConsentAudit(consent.auditInput);
   if (!consent.allow) return { consent, rail: null, taskEvents: [] };
 
   // Send-attempt fence. The caller's snapshot can be stale by now: consent may have been
   // revoked while the decision above was being audited. Read it again and decide again;
   // a refusal here is audited and nothing reaches the transport. A failed read or a
-  // state for another person or scope throws, which also sends nothing.
+  // state for another person or scope throws, which also sends nothing. Both the read and
+  // the decision use the attempt clock, so a revocation or an expiry dated after the
+  // request but already in force is seen.
+  const attemptAt = ports.now();
   const atAttempt = await ports.readConsentAtAttempt({
     tenantId: input.thread.tenantId,
     personRef: input.thread.personRef,
     channel: 'sms',
     purpose: input.thread.purpose,
-    asOf: input.occurredAt,
+    asOf: attemptAt,
   });
   requireOwnScope(atAttempt);
-  const fenced = decide(atAttempt);
+  const fenced = decide(atAttempt, attemptAt);
   if (!fenced.allow) {
     await ports.appendConsentAudit(fenced.auditInput);
     return { consent: fenced, rail: null, taskEvents: [] };

@@ -1,0 +1,26 @@
+{
+  "requirement": "REQ-COMM-010",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "in-scope-proxy-attributed-and-reply-allowed",
+      "clauses": ["AC1", "AC3"]
+    },
+    {
+      "class": "FAILURE",
+      "probe": "revoked-proxy-blocks-detail-and-alerts-team",
+      "clauses": ["EX1", "EX3"]
+    },
+    {
+      "class": "BOUNDARY",
+      "probe": "out-of-scope-urgent-escalates-and-expiry-instant",
+      "clauses": ["AC5", "EX2", "EX1"]
+    },
+    {
+      "class": "RECOVERY",
+      "probe": "unverified-caregiver-number-held-then-linked",
+      "clauses": ["EX4", "AC1"]
+    }
+  ]
+}

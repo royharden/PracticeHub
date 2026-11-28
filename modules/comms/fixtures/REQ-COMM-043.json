@@ -1,0 +1,22 @@
+{
+  "requirement": "REQ-COMM-043",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "opted-out-recipient-excluded-before-broadcast-send",
+      "clauses": ["EX3"]
+    },
+    {
+      "class": "FAILURE",
+      "probe": "quiet-hours-override-needs-role-and-prior-approval",
+      "clauses": ["EX1"]
+    },
+    {
+      "class": "BOUNDARY",
+      "probe": "broadcast-quiet-hours-minute-edges",
+      "clauses": ["AC2", "EX1"]
+    },
+    { "class": "RECOVERY", "probe": "mid-flight-stop-cancels-remaining-sends", "clauses": ["EX3"] }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "requirement": "REQ-COMM-004",
+  "synthetic": true,
+  "cases": [
+    { "class": "HAPPY", "probe": "interim-touch-pauses-only-next-response", "clauses": ["AC1"] },
+    { "class": "FAILURE", "probe": "auto-ack-and-acceptance-close-nothing", "clauses": ["EX1"] },
+    {
+      "class": "BOUNDARY",
+      "probe": "interim-touch-leaves-resolution-due-honest",
+      "clauses": ["AC1"]
+    },
+    {
+      "class": "RECOVERY",
+      "probe": "closure-requires-disposition-and-evidence",
+      "clauses": ["EX1"]
+    }
+  ]
+}

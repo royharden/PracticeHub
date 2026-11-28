@@ -1,0 +1,10 @@
+{
+  "requirement": "REQ-COMM-027",
+  "synthetic": true,
+  "cases": [
+    { "class": "HAPPY", "probe": "quick-touch-keeps-owner-and-thread-open", "clauses": ["AC3"] },
+    { "class": "FAILURE", "probe": "holding-reply-never-claims-ownership", "clauses": ["AC3"] },
+    { "class": "BOUNDARY", "probe": "resolution-window-starts-at-the-touch", "clauses": ["AC4"] },
+    { "class": "RECOVERY", "probe": "resolution-window-escalates-on-its-own", "clauses": ["AC4"] }
+  ]
+}

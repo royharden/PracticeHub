@@ -1,0 +1,26 @@
+{
+  "requirement": "REQ-COMM-001",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "after-hours-routine-ack-sends-with-911",
+      "clauses": ["AC3", "AC4", "AC6", "AC8"]
+    },
+    {
+      "class": "FAILURE",
+      "probe": "uncertain-urgency-pages-oncall-immediately",
+      "clauses": ["EX2", "AC2", "AC10", "AC11", "EX6"]
+    },
+    {
+      "class": "BOUNDARY",
+      "probe": "unmatched-intake-timer-and-ack-window-edge",
+      "clauses": ["AC3", "AC8", "EX1"]
+    },
+    {
+      "class": "RECOVERY",
+      "probe": "unacked-page-repages-next-tier-via-voice",
+      "clauses": ["AC7", "AC12", "EX5", "EX7"]
+    }
+  ]
+}

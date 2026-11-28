@@ -1,0 +1,22 @@
+{
+  "requirement": "REQ-COMM-020",
+  "synthetic": true,
+  "cases": [
+    {
+      "class": "HAPPY",
+      "probe": "target-elapsed-notifies-owner-then-supervisor",
+      "clauses": ["AC1"]
+    },
+    {
+      "class": "FAILURE",
+      "probe": "five-hour-breach-hard-escalates-high-priority",
+      "clauses": ["AC2", "AC3", "AC8"]
+    },
+    { "class": "BOUNDARY", "probe": "paused-interval-delays-hard-escalation", "clauses": ["EX1"] },
+    {
+      "class": "RECOVERY",
+      "probe": "escalated-thread-stays-with-owner-until-claimed",
+      "clauses": ["AC7", "AC3"]
+    }
+  ]
+}
