@@ -28,7 +28,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isIsoInstant(value: unknown): value is string {
-  return typeof value === 'string' && isoInstantPattern.test(value) && !Number.isNaN(Date.parse(value));
+  return (
+    typeof value === 'string' && isoInstantPattern.test(value) && !Number.isNaN(Date.parse(value))
+  );
 }
 
 function isFiniteNumber(value: unknown): value is number {

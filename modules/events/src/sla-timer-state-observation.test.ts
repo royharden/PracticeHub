@@ -24,7 +24,10 @@ describe('sla timer-state observation', () => {
   });
 
   it('calls computeTimerState and does not copy the breach comparison', () => {
-    const source = readFileSync(new URL('./sla-timer-state-observation.ts', import.meta.url), 'utf8');
+    const source = readFileSync(
+      new URL('./sla-timer-state-observation.ts', import.meta.url),
+      'utf8',
+    );
     expect(source).toContain('computeTimerState');
     expect(source).not.toContain('dueAtFor');
     expect(source).not.toContain('planEscalation');

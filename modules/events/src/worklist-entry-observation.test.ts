@@ -35,7 +35,11 @@ function liveTimer(pausedTotalSeconds: number, state: SlaTimer['state']): SlaTim
   };
 }
 
-function entryInput(now: string, item: WorkItem = pkg54Item(), timers: readonly SlaTimer[] = [liveTimer(0, 'running')]) {
+function entryInput(
+  now: string,
+  item: WorkItem = pkg54Item(),
+  timers: readonly SlaTimer[] = [liveTimer(0, 'running')],
+) {
   return { item, timers, now };
 }
 
@@ -45,7 +49,10 @@ describe('worklist entry observation', () => {
   });
 
   it('calls toWorklistEntry and records the approaching entry', () => {
-    const source = readFileSync(new URL('./worklist-entry-observation.ts', import.meta.url), 'utf8');
+    const source = readFileSync(
+      new URL('./worklist-entry-observation.ts', import.meta.url),
+      'utf8',
+    );
     expect(source).toContain('toWorklistEntry');
     expect(source).not.toContain('prioritizeWorklist');
     expect(source).not.toContain('governingTimer');
@@ -102,7 +109,11 @@ describe('worklist entry observation', () => {
     expect(breachedResult).toEqual({ status: 'observed', entry: breachedExpected });
     expect(pausedResult).toEqual({ status: 'observed', entry: pausedExpected });
     expect(escalatedResult).toEqual({ status: 'observed', entry: escalatedExpected });
-    if (breachedResult.status !== 'observed' || pausedResult.status !== 'observed' || escalatedResult.status !== 'observed') {
+    if (
+      breachedResult.status !== 'observed' ||
+      pausedResult.status !== 'observed' ||
+      escalatedResult.status !== 'observed'
+    ) {
       throw new Error('expected observed entries');
     }
     expect(breachedResult.entry.slaState).toBe('breached');

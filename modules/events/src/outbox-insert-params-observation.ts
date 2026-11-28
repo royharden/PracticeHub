@@ -25,9 +25,7 @@ export interface OutboxInsertParamsRefused {
   readonly code: 'invalid-outbox';
 }
 
-export type OutboxInsertParamsObservation =
-  | OutboxInsertParamsObserved
-  | OutboxInsertParamsRefused;
+export type OutboxInsertParamsObservation = OutboxInsertParamsObserved | OutboxInsertParamsRefused;
 
 function refused(): OutboxInsertParamsRefused {
   return Object.freeze({ status: 'refused', code: 'invalid-outbox' });

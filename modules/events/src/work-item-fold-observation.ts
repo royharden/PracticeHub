@@ -3,12 +3,7 @@
  * The result is not a stored claim.
  */
 
-import {
-  foldWorkItem,
-  type WorkItem,
-  type WorkItemEvent,
-  type WorkItemOpen,
-} from './workitem.js';
+import { foldWorkItem, type WorkItem, type WorkItemEvent, type WorkItemOpen } from './workitem.js';
 
 export interface WorkItemFoldObserved {
   readonly status: 'observed';

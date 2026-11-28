@@ -24,12 +24,14 @@ function slot(overrides: Partial<OnCallSlot> = {}): OnCallSlot {
   };
 }
 
-function query(overrides: {
-  atIso?: unknown;
-  fromIso?: unknown;
-  toIso?: unknown;
-  requiredServiceScope?: unknown;
-} = {}) {
+function query(
+  overrides: {
+    atIso?: unknown;
+    fromIso?: unknown;
+    toIso?: unknown;
+    requiredServiceScope?: unknown;
+  } = {},
+) {
   return {
     atIso,
     fromIso,
@@ -86,11 +88,14 @@ describe('coverage gap observation', () => {
     const slots: OnCallSlot[] = [];
     const shortFrom = '2026-01-01T00:00:00Z';
     const shortTo = '2026-01-01T01:00:00Z';
-    const result = observeCoverageGap(slots, query({
-      atIso: '2026-01-01T00:30:00Z',
-      fromIso: shortFrom,
-      toIso: shortTo,
-    }));
+    const result = observeCoverageGap(
+      slots,
+      query({
+        atIso: '2026-01-01T00:30:00Z',
+        fromIso: shortFrom,
+        toIso: shortTo,
+      }),
+    );
     expect(result).toEqual({
       status: 'observed',
       resolution: null,

@@ -52,7 +52,10 @@ function log(): WorkItemEvent[] {
 
 describe('work item fold observation', () => {
   it('calls the real fold and does not claim or copy ownership rules', () => {
-    const source = readFileSync(new URL('./work-item-fold-observation.ts', import.meta.url), 'utf8');
+    const source = readFileSync(
+      new URL('./work-item-fold-observation.ts', import.meta.url),
+      'utf8',
+    );
     expect(source).toContain('foldWorkItem');
     expect(source).not.toContain('isClaimable');
     expect(source).not.toContain('foldTimers');
@@ -99,9 +102,7 @@ describe('work item fold observation', () => {
 
   it('refuses an assignment with no owner and a claim with no context package', () => {
     const open = openDescriptor(privateText);
-    const missingOwner = observeWorkItemFold(open, [
-      event(1, 'assigned', {}, privateText),
-    ]);
+    const missingOwner = observeWorkItemFold(open, [event(1, 'assigned', {}, privateText)]);
     const missingContext = observeWorkItemFold(open, [
       event(1, 'claimed', { toOwnerRef: 'synthetic-owner' }, privateText),
     ]);

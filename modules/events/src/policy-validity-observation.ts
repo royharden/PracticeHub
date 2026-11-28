@@ -16,8 +16,7 @@ export interface SlaPolicyValidityRefusedV1 {
 }
 
 export type SlaPolicyValidityObservationV1 =
-  | SlaPolicyValidityObservedV1
-  | SlaPolicyValidityRefusedV1;
+  SlaPolicyValidityObservedV1 | SlaPolicyValidityRefusedV1;
 
 function refused(): SlaPolicyValidityRefusedV1 {
   return Object.freeze({ status: 'refused', code: 'invalid-policy' });

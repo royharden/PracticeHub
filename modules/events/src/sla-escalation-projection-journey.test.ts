@@ -35,31 +35,52 @@ function freshHistory(paused = false) {
   const history: WorkItemEvent[] = [
     { workItemId: open.workItemId, eventSeq: 1, eventType: 'opened', occurredAt: startedAt },
     {
-      workItemId: open.workItemId, eventSeq: 2, eventType: 'claimed', occurredAt: startedAt,
-      actorRef: owner, toOwnerRef: owner, reason: 'claim', contextPackage: { timerState: [] },
+      workItemId: open.workItemId,
+      eventSeq: 2,
+      eventType: 'claimed',
+      occurredAt: startedAt,
+      actorRef: owner,
+      toOwnerRef: owner,
+      reason: 'claim',
+      contextPackage: { timerState: [] },
     },
     {
-      workItemId: open.workItemId, eventSeq: 3, eventType: 'timer_started',
-      occurredAt: startedAt, timerType: 'next_response', dueAt,
+      workItemId: open.workItemId,
+      eventSeq: 3,
+      eventType: 'timer_started',
+      occurredAt: startedAt,
+      timerType: 'next_response',
+      dueAt,
     },
   ];
   if (paused) {
     history.push(
       {
-        workItemId: open.workItemId, eventSeq: 4, eventType: 'timer_paused',
-        occurredAt: '2026-03-02T09:00:00Z', timerType: 'next_response',
+        workItemId: open.workItemId,
+        eventSeq: 4,
+        eventType: 'timer_paused',
+        occurredAt: '2026-03-02T09:00:00Z',
+        timerType: 'next_response',
       },
       {
-        workItemId: open.workItemId, eventSeq: 5, eventType: 'timer_resumed',
-        occurredAt: '2026-03-02T11:00:00Z', timerType: 'next_response',
+        workItemId: open.workItemId,
+        eventSeq: 5,
+        eventType: 'timer_resumed',
+        occurredAt: '2026-03-02T11:00:00Z',
+        timerType: 'next_response',
       },
     );
   }
   const timers = foldTimers(history);
-  expect(timers).toEqual([{
-    timerType: 'next_response', startedAt, dueAt,
-    pausedTotalSeconds: paused ? 7200 : 0, state: 'running',
-  }]);
+  expect(timers).toEqual([
+    {
+      timerType: 'next_response',
+      startedAt,
+      dueAt,
+      pausedTotalSeconds: paused ? 7200 : 0,
+      state: 'running',
+    },
+  ]);
   const timer = timers[0];
   if (timer === undefined) throw new Error('Timer history did not produce next_response');
   expect(policy.policyId).toBe('sla-concierge');
@@ -87,7 +108,12 @@ describe('PKG100 seeded SLA escalation projection journey', () => {
   // Each row starts with a fresh history: the planner returns all reached steps,
   // and is not a deduplicated scheduler delivery stream.
   it.each([
-    { label: 'one second before first threshold', now: '2026-03-02T08:59:59Z', minutes: 3599 / 60, expected: [] },
+    {
+      label: 'one second before first threshold',
+      now: '2026-03-02T08:59:59Z',
+      minutes: 3599 / 60,
+      expected: [],
+    },
     { label: 'first threshold', now: '2026-03-02T09:00:00Z', minutes: 60, expected: softSteps },
     { label: '299 active minutes', now: '2026-03-02T12:59:00Z', minutes: 299, expected: softSteps },
     { label: '300 active minutes', now: '2026-03-02T13:00:00Z', minutes: 300, expected: hardSteps },
@@ -95,19 +121,46 @@ describe('PKG100 seeded SLA escalation projection journey', () => {
     const { open, history, timer, policy } = freshHistory();
     const before = structuredClone(history);
     const projectionBefore = foldWorkItem(open, history);
-    expect(projectionBefore).toMatchObject({ ownerRef: owner, priority: 'normal', escalated: false, lastEventSeq: 3 });
+    expect(projectionBefore).toMatchObject({
+      ownerRef: owner,
+      priority: 'normal',
+      escalated: false,
+      lastEventSeq: 3,
+    });
     expect(activeElapsedMinutes(timer, now)).toBe(minutes);
     const fired = planEscalation(policy, timer, now);
-    const steps = fired.map(({ stepIndex, step }) => ({ stepIndex, action: step.action, target: step.target }));
+    const steps = fired.map(({ stepIndex, step }) => ({
+      stepIndex,
+      action: step.action,
+      target: step.target,
+    }));
     expect(steps).toEqual(expected);
-    const events = escalationEvents({ workItemId: open.workItemId, baseSeq: projectionBefore.lastEventSeq, occurredAt: now, steps });
-    expect(events).toEqual(expected.map((step, offset) => ({
-      workItemId: open.workItemId, eventSeq: 4 + offset, eventType: 'escalated', occurredAt: now,
-      escalationStep: step.stepIndex, escalationAction: step.action, escalationTarget: step.target,
-    })));
+    const events = escalationEvents({
+      workItemId: open.workItemId,
+      baseSeq: projectionBefore.lastEventSeq,
+      occurredAt: now,
+      steps,
+    });
+    expect(events).toEqual(
+      expected.map((step, offset) => ({
+        workItemId: open.workItemId,
+        eventSeq: 4 + offset,
+        eventType: 'escalated',
+        occurredAt: now,
+        escalationStep: step.stepIndex,
+        escalationAction: step.action,
+        escalationTarget: step.target,
+      })),
+    );
     const joined = [...history, ...events];
-    expect(joined.map((event) => event.eventSeq)).toEqual(Array.from({ length: joined.length }, (_, index) => index + 1));
-    expect(joined.every((event, index) => index === 0 || event.occurredAt >= (joined[index - 1]?.occurredAt ?? ''))).toBe(true);
+    expect(joined.map((event) => event.eventSeq)).toEqual(
+      Array.from({ length: joined.length }, (_, index) => index + 1),
+    );
+    expect(
+      joined.every(
+        (event, index) => index === 0 || event.occurredAt >= (joined[index - 1]?.occurredAt ?? ''),
+      ),
+    ).toBe(true);
     const item = foldWorkItem(open, joined);
     expect(item.workItemId).toBe(open.workItemId);
     expect(item.ownerRef).toBe(owner);
@@ -119,7 +172,11 @@ describe('PKG100 seeded SLA escalation projection journey', () => {
     else expect(item.escalated).toBe(true);
     if (minutes === 300) {
       expect(item.priority).toBe('high');
-      expect(events.at(-1)).toMatchObject({ escalationStep: 3, escalationAction: 'mark_priority_high', escalationTarget: queue });
+      expect(events.at(-1)).toMatchObject({
+        escalationStep: 3,
+        escalationAction: 'mark_priority_high',
+        escalationTarget: queue,
+      });
     } else {
       expect(events.some((event) => event.escalationAction === 'mark_priority_high')).toBe(false);
     }
@@ -134,16 +191,40 @@ describe('PKG100 seeded SLA escalation projection journey', () => {
     const before = structuredClone(history);
     expect(activeElapsedMinutes(timer, now)).toBe(minutes);
     const fired = planEscalation(policy, timer, now);
-    const steps = fired.map(({ stepIndex, step }) => ({ stepIndex, action: step.action, target: step.target }));
+    const steps = fired.map(({ stepIndex, step }) => ({
+      stepIndex,
+      action: step.action,
+      target: step.target,
+    }));
     expect(steps).toEqual(expected);
-    const events = escalationEvents({ workItemId: open.workItemId, baseSeq: foldWorkItem(open, history).lastEventSeq, occurredAt: now, steps });
-    expect(events).toEqual(expected.map((step, offset) => ({
-      workItemId: open.workItemId, eventSeq: 6 + offset, eventType: 'escalated', occurredAt: now,
-      escalationStep: step.stepIndex, escalationAction: step.action, escalationTarget: step.target,
-    })));
+    const events = escalationEvents({
+      workItemId: open.workItemId,
+      baseSeq: foldWorkItem(open, history).lastEventSeq,
+      occurredAt: now,
+      steps,
+    });
+    expect(events).toEqual(
+      expected.map((step, offset) => ({
+        workItemId: open.workItemId,
+        eventSeq: 6 + offset,
+        eventType: 'escalated',
+        occurredAt: now,
+        escalationStep: step.stepIndex,
+        escalationAction: step.action,
+        escalationTarget: step.target,
+      })),
+    );
     const item = foldWorkItem(open, [...history, ...events]);
-    expect(item).toMatchObject({ workItemId: open.workItemId, ownerRef: owner, poolId: null, escalated: true, lastEventSeq: 5 + expected.length });
-    expect(events.some((event) => event.escalationAction === 'mark_priority_high')).toBe(minutes === 300);
+    expect(item).toMatchObject({
+      workItemId: open.workItemId,
+      ownerRef: owner,
+      poolId: null,
+      escalated: true,
+      lastEventSeq: 5 + expected.length,
+    });
+    expect(events.some((event) => event.escalationAction === 'mark_priority_high')).toBe(
+      minutes === 300,
+    );
     if (minutes === 300) expect(item.priority).toBe('high');
     expect(history).toEqual(before);
   });
@@ -156,8 +237,11 @@ describe('PKG100 seeded SLA escalation projection journey', () => {
       workItemId: open.workItemId,
       baseSeq: projection.lastEventSeq + 1, // Deliberate gap: first generated seq is 5, expected 4.
       occurredAt: '2026-03-02T13:00:00Z',
-      steps: planEscalation(policy, timer, '2026-03-02T13:00:00Z')
-        .map(({ stepIndex, step }) => ({ stepIndex, action: step.action, target: step.target })),
+      steps: planEscalation(policy, timer, '2026-03-02T13:00:00Z').map(({ stepIndex, step }) => ({
+        stepIndex,
+        action: step.action,
+        target: step.target,
+      })),
     });
     expect(events[0]?.eventSeq).toBe(5);
     expect(() => foldWorkItem(open, [...history, ...events])).toThrow(SlaError);

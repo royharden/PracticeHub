@@ -3,12 +3,7 @@
  * The result is the real precondition only. It is not a claim.
  */
 
-import {
-  isClaimable,
-  workItemStatuses,
-  type WorkItem,
-  type WorkItemStatus,
-} from './workitem.js';
+import { isClaimable, workItemStatuses, type WorkItem, type WorkItemStatus } from './workitem.js';
 
 export interface ClaimableObserved {
   readonly status: 'observed';

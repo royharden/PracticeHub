@@ -36,7 +36,9 @@ function refused(): InitialWorkItemRefusedV1 {
 }
 
 function isOrigin(value: unknown): value is workitem.WorkItemOrigin {
-  return typeof value === 'string' && (workitem.workItemOrigins as readonly string[]).includes(value);
+  return (
+    typeof value === 'string' && (workitem.workItemOrigins as readonly string[]).includes(value)
+  );
 }
 
 function isRisk(value: unknown): value is workitem.WorkItemRisk {

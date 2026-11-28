@@ -67,14 +67,7 @@ describe('observeWorklistCompare', () => {
   });
 
   it('observes a breached entry before an approaching entry, and the swap after it', () => {
-    const breached = entry(
-      'synthetic-left',
-      'breached',
-      true,
-      '2026-01-01T00:00:00Z',
-      null,
-      -1,
-    );
+    const breached = entry('synthetic-left', 'breached', true, '2026-01-01T00:00:00Z', null, -1);
     const approaching = entry(
       'synthetic-right',
       'approaching',

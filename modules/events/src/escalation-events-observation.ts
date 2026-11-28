@@ -35,9 +35,7 @@ export interface EscalationEventsRefusedV1 {
   readonly code: 'invalid-escalation';
 }
 
-export type EscalationEventsObservationV1 =
-  | EscalationEventsObservedV1
-  | EscalationEventsRefusedV1;
+export type EscalationEventsObservationV1 = EscalationEventsObservedV1 | EscalationEventsRefusedV1;
 
 function refused(): EscalationEventsRefusedV1 {
   return Object.freeze({ status: 'refused', code: 'invalid-escalation' });
@@ -59,8 +57,9 @@ function isIsoUtc(value: unknown): value is string {
   const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
   // Date.parse normalizes nonexistent dates, so validate the calendar fields first.
-  return daysInMonth !== undefined && day >= 1 && day <= daysInMonth &&
-    !Number.isNaN(Date.parse(value));
+  return (
+    daysInMonth !== undefined && day >= 1 && day <= daysInMonth && !Number.isNaN(Date.parse(value))
+  );
 }
 
 function isWorkItemId(value: unknown): value is string {
@@ -104,8 +103,6 @@ export function observeEscalationEvents(
   if (!isIsoUtc(input.occurredAt) || !stepsAreKnown(input.steps)) return refused();
   return Object.freeze({
     status: 'observed',
-    events: store.escalationEvents(
-      input as Parameters<typeof store.escalationEvents>[0],
-    ),
+    events: store.escalationEvents(input as Parameters<typeof store.escalationEvents>[0]),
   });
 }

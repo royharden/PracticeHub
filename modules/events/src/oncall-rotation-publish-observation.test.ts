@@ -28,9 +28,7 @@ function request(
       locationId: 'synthetic-location',
       coverageMode: 'business',
       serviceScopes: ['synthetic-scope'],
-      memberOrder: [
-        { memberRef: 'synthetic-member', serviceScopes: ['synthetic-scope'] },
-      ],
+      memberOrder: [{ memberRef: 'synthetic-member', serviceScopes: ['synthetic-scope'] }],
       ...rotationOverrides,
     },
     ...top,
@@ -115,7 +113,7 @@ describe('observeOnCallRotationPublish', () => {
       actorRef: 'synthetic-actor',
       occurredAt: WHEN_MS,
     });
-    const rotation = emptyScopes.rotation as { memberOrder: typeof member[] };
+    const rotation = emptyScopes.rotation as { memberOrder: (typeof member)[] };
     expect(rotation.memberOrder[0]).toBe(member);
     expect(member.serviceScopes).toEqual([]);
   });

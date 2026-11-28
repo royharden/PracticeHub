@@ -35,13 +35,22 @@ describe('observeSlaElapsed', () => {
 
   it('observes whole and fractional minutes with no pause', () => {
     expect(observeSlaElapsed(request(TEN_MINUTES, 0))).toEqual({ status: 'observed', minutes: 10 });
-    expect(observeSlaElapsed(request(NINETY_SECONDS, 0))).toEqual({ status: 'observed', minutes: 1.5 });
+    expect(observeSlaElapsed(request(NINETY_SECONDS, 0))).toEqual({
+      status: 'observed',
+      minutes: 1.5,
+    });
     expect(observeSlaElapsed(request(START, 0))).toEqual({ status: 'observed', minutes: 0 });
   });
 
   it('subtracts accrued pause through the real clock and clamps at zero', () => {
-    expect(observeSlaElapsed(request(TEN_MINUTES, 120))).toEqual({ status: 'observed', minutes: 8 });
-    expect(observeSlaElapsed(request(TEN_MINUTES, 90))).toEqual({ status: 'observed', minutes: 8.5 });
+    expect(observeSlaElapsed(request(TEN_MINUTES, 120))).toEqual({
+      status: 'observed',
+      minutes: 8,
+    });
+    expect(observeSlaElapsed(request(TEN_MINUTES, 90))).toEqual({
+      status: 'observed',
+      minutes: 8.5,
+    });
     expect(observeSlaElapsed(request(ONE_MINUTE, 120))).toEqual({ status: 'observed', minutes: 0 });
   });
 

@@ -33,7 +33,9 @@ function isListed<T extends string>(value: unknown, allowed: readonly T[]): valu
 }
 
 function isIsoInstant(value: unknown): value is string {
-  return typeof value === 'string' && isoInstantPattern.test(value) && !Number.isNaN(Date.parse(value));
+  return (
+    typeof value === 'string' && isoInstantPattern.test(value) && !Number.isNaN(Date.parse(value))
+  );
 }
 
 function isNonNegativeInteger(value: unknown): value is number {
@@ -48,7 +50,8 @@ function parseTimer(value: unknown): SlaTimer | null {
   const dueAt = value['dueAt'];
   const pausedTotalSeconds = value['pausedTotalSeconds'];
   if (!isListed(timerType, slaTimerTypes) || !isListed(state, slaTimerStates)) return null;
-  if (!isIsoInstant(startedAt) || !isIsoInstant(dueAt) || !isNonNegativeInteger(pausedTotalSeconds)) return null;
+  if (!isIsoInstant(startedAt) || !isIsoInstant(dueAt) || !isNonNegativeInteger(pausedTotalSeconds))
+    return null;
   return { timerType, startedAt, dueAt, pausedTotalSeconds, state };
 }
 

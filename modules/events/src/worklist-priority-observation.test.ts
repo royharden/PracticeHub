@@ -78,7 +78,14 @@ describe('worklist priority observation', () => {
   it('places an escalated entry with no SLA before an approaching entry', () => {
     const rows = [
       entry('approaching-item', 'approaching', true, '2026-01-01T00:00:00Z', null, 10),
-      entry('escalated-item', 'escalated', false, '2026-01-02T00:00:00Z', '2026-01-01T00:00:00Z', null),
+      entry(
+        'escalated-item',
+        'escalated',
+        false,
+        '2026-01-02T00:00:00Z',
+        '2026-01-01T00:00:00Z',
+        null,
+      ),
     ];
     const before = structuredClone(rows);
     const result = observeWorklistPriority(rows);

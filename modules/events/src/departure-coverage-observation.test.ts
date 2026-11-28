@@ -123,7 +123,9 @@ describe('observeDepartureCoverage', () => {
   });
 
   it('refuses producer failures with no partial plan and no exception text', () => {
-    const contextPackage = { timerState: [] as coverage.OwnedItemHandoff['contextPackage']['timerState'] };
+    const contextPackage = {
+      timerState: [] as coverage.OwnedItemHandoff['contextPackage']['timerState'],
+    };
     const cases: ReadonlyArray<{
       readonly request: Parameters<typeof observeDepartureCoverage>[0];
       readonly sentinel: string;

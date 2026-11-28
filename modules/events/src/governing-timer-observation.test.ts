@@ -66,7 +66,8 @@ describe('governing timer observation', () => {
         pausedTotalSeconds: 0,
       },
     });
-    if (sooner.status !== 'observed' || sooner.governing === null) throw new Error('expected a timer');
+    if (sooner.status !== 'observed' || sooner.governing === null)
+      throw new Error('expected a timer');
     expect(Object.keys(sooner.governing)).toEqual(['timerType', 'dueAt', 'pausedTotalSeconds']);
   });
 
@@ -104,14 +105,58 @@ describe('governing timer observation', () => {
   });
 
   it.each([
-    { label: 'unknown state', timers: [{ ...timer('first_response', '2026-01-01T00:20:00.000Z', 'running'), state: 'stopped' }], nowIso: now },
-    { label: 'unknown type', timers: [{ ...timer('first_response', '2026-01-01T00:20:00.000Z', 'running'), timerType: 'ack' }], nowIso: now },
-    { label: 'negative pause', timers: [timer('first_response', '2026-01-01T00:20:00.000Z', 'running', -1)], nowIso: now },
-    { label: 'fractional pause', timers: [timer('first_response', '2026-01-01T00:20:00.000Z', 'running', 1.5)], nowIso: now },
-    { label: 'bad dueAt', timers: [timer('first_response', '2026-01-01 00:20:00Z', 'running')], nowIso: now },
-    { label: 'bad startedAt', timers: [{ ...timer('first_response', '2026-01-01T00:20:00.000Z', 'running'), startedAt: 'yesterday' }], nowIso: now },
-    { label: 'bad now', timers: [timer('first_response', '2026-01-01T00:20:00.000Z', 'paused')], nowIso: '2026-01-01T00:10:00+00:00' },
-    { label: 'bad now on idle timers', timers: [timer('first_response', '2026-01-01T00:05:00.000Z', 'met'), timer('resolution', '2026-01-01T00:06:00.000Z', 'paused')], nowIso: 'not-an-instant' },
+    {
+      label: 'unknown state',
+      timers: [
+        { ...timer('first_response', '2026-01-01T00:20:00.000Z', 'running'), state: 'stopped' },
+      ],
+      nowIso: now,
+    },
+    {
+      label: 'unknown type',
+      timers: [
+        { ...timer('first_response', '2026-01-01T00:20:00.000Z', 'running'), timerType: 'ack' },
+      ],
+      nowIso: now,
+    },
+    {
+      label: 'negative pause',
+      timers: [timer('first_response', '2026-01-01T00:20:00.000Z', 'running', -1)],
+      nowIso: now,
+    },
+    {
+      label: 'fractional pause',
+      timers: [timer('first_response', '2026-01-01T00:20:00.000Z', 'running', 1.5)],
+      nowIso: now,
+    },
+    {
+      label: 'bad dueAt',
+      timers: [timer('first_response', '2026-01-01 00:20:00Z', 'running')],
+      nowIso: now,
+    },
+    {
+      label: 'bad startedAt',
+      timers: [
+        {
+          ...timer('first_response', '2026-01-01T00:20:00.000Z', 'running'),
+          startedAt: 'yesterday',
+        },
+      ],
+      nowIso: now,
+    },
+    {
+      label: 'bad now',
+      timers: [timer('first_response', '2026-01-01T00:20:00.000Z', 'paused')],
+      nowIso: '2026-01-01T00:10:00+00:00',
+    },
+    {
+      label: 'bad now on idle timers',
+      timers: [
+        timer('first_response', '2026-01-01T00:05:00.000Z', 'met'),
+        timer('resolution', '2026-01-01T00:06:00.000Z', 'paused'),
+      ],
+      nowIso: 'not-an-instant',
+    },
   ])('refuses $label before calling the producer', ({ timers, nowIso }) => {
     const spy = vi.spyOn(worklist, 'governingTimer');
     const before = structuredClone(timers);

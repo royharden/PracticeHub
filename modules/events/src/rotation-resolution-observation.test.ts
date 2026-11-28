@@ -42,9 +42,7 @@ function request(
   locationId: unknown,
   asOf?: unknown,
 ): RotationResolutionRequestV1 {
-  return asOf === undefined
-    ? { rotations, locationId }
-    : { rotations, locationId, asOf };
+  return asOf === undefined ? { rotations, locationId } : { rotations, locationId, asOf };
 }
 
 describe('observeRotationResolution', () => {
@@ -93,9 +91,13 @@ describe('observeRotationResolution', () => {
 
   it('observes null when no rotation is effective', () => {
     const rotations = catalog();
-    const before = observeRotationResolution(request(rotations, 'synthetic-location', '2025-12-31'));
+    const before = observeRotationResolution(
+      request(rotations, 'synthetic-location', '2025-12-31'),
+    );
     const absent = observeRotationResolution(request(rotations, 'absent', '2026-03-01'));
-    expect(oncall.resolveEffectiveRotation(rotations, 'synthetic-location', '2025-12-31')).toBeUndefined();
+    expect(
+      oncall.resolveEffectiveRotation(rotations, 'synthetic-location', '2025-12-31'),
+    ).toBeUndefined();
     expect(oncall.resolveEffectiveRotation(rotations, 'absent', '2026-03-01')).toBeUndefined();
     expect(before).toEqual({ status: 'observed', rotation: null });
     expect(absent).toEqual({ status: 'observed', rotation: null });

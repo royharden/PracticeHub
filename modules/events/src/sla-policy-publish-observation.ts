@@ -25,9 +25,7 @@ export interface SlaPolicyPublishRefusedV1 {
   readonly code: 'invalid-publish';
 }
 
-export type SlaPolicyPublishObservationV1 =
-  | SlaPolicyPublishObservedV1
-  | SlaPolicyPublishRefusedV1;
+export type SlaPolicyPublishObservationV1 = SlaPolicyPublishObservedV1 | SlaPolicyPublishRefusedV1;
 
 export interface SlaPolicyPublishRequestV1 {
   readonly tenantId: unknown;

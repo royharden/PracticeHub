@@ -39,7 +39,10 @@ function event(
 
 describe('observeWorkItemEvent', () => {
   it('calls the real one-event helper and does not copy its switch or fold a log', () => {
-    const source = readFileSync(new URL('./work-item-event-observation.ts', import.meta.url), 'utf8');
+    const source = readFileSync(
+      new URL('./work-item-event-observation.ts', import.meta.url),
+      'utf8',
+    );
     expect(source).toContain('applyWorkItemEvent');
     expect(source).not.toContain('foldWorkItem');
     expect(source).not.toContain('foldTimers');

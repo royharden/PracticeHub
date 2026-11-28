@@ -49,9 +49,10 @@ function envelope(overrides: Record<string, unknown> = {}): EventEnvelope<{ kind
   } as EventEnvelope<{ kind: string }>;
 }
 
-function countedTenant(
-  sample: EventEnvelope<{ kind: string }>,
-): { readonly envelope: EventEnvelope<{ kind: string }>; readonly reads: () => number } {
+function countedTenant(sample: EventEnvelope<{ kind: string }>): {
+  readonly envelope: EventEnvelope<{ kind: string }>;
+  readonly reads: () => number;
+} {
   let reads = 0;
   const value: Record<string, unknown> = { ...sample };
   const tenantId = sample.tenantId;

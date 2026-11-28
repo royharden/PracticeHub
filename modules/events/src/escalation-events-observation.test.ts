@@ -165,15 +165,17 @@ describe('observeEscalationEvents', () => {
     const eventsSpy = vi.spyOn(store, 'escalationEvents');
     expect(observeEscalationEvents(input)).toEqual({
       status: 'observed',
-      events: [{
-        workItemId: 'synthetic-item',
-        eventSeq: 1,
-        eventType: 'escalated',
-        occurredAt,
-        escalationStep: 1,
-        escalationAction: 'notify_owner',
-        escalationTarget: 'synthetic-owner',
-      }],
+      events: [
+        {
+          workItemId: 'synthetic-item',
+          eventSeq: 1,
+          eventType: 'escalated',
+          occurredAt,
+          escalationStep: 1,
+          escalationAction: 'notify_owner',
+          escalationTarget: 'synthetic-owner',
+        },
+      ],
     });
     expect(eventsSpy).toHaveBeenCalledTimes(1);
     expect(eventsSpy).toHaveBeenCalledWith(input);
@@ -267,7 +269,12 @@ describe('observeEscalationEvents', () => {
         leak: '2026-01-01T00:00:00"',
       },
       {
-        input: { workItemId: 'synthetic-item', baseSeq: -1, occurredAt: instant, steps: [validStep] },
+        input: {
+          workItemId: 'synthetic-item',
+          baseSeq: -1,
+          occurredAt: instant,
+          steps: [validStep],
+        },
         copied: [
           {
             workItemId: 'synthetic-item',

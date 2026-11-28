@@ -103,7 +103,11 @@ describe('sla target observation', () => {
   it('refuses null on the response timers and an unknown timer type without a helper read', () => {
     let reads = 0;
     const sample = policy();
-    for (const name of ['firstResponseTargetMinutes', 'nextResponseTargetMinutes', 'resolutionTargetMinutes']) {
+    for (const name of [
+      'firstResponseTargetMinutes',
+      'nextResponseTargetMinutes',
+      'resolutionTargetMinutes',
+    ]) {
       const current = sample[name as keyof SlaPolicy];
       Object.defineProperty(sample, name, {
         configurable: true,

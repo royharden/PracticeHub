@@ -50,8 +50,7 @@ export interface IncidentPageAcknowledgementRefused {
 }
 
 export type IncidentPageAcknowledgementResult =
-  | IncidentPageAcknowledgementRecorded
-  | IncidentPageAcknowledgementRefused;
+  IncidentPageAcknowledgementRecorded | IncidentPageAcknowledgementRefused;
 
 export interface IncidentPageAcknowledgementStore {
   acknowledge(input: IncidentPageAcknowledgementInput): IncidentPageAcknowledgementResult;
@@ -97,7 +96,8 @@ export function createIncidentPageAcknowledgements(): IncidentPageAcknowledgemen
       } catch {
         return refused('invalid_input');
       }
-      if (typeof incidentId !== 'string' || incidentId.trim() === '') return refused('blank_incident_id');
+      if (typeof incidentId !== 'string' || incidentId.trim() === '')
+        return refused('blank_incident_id');
       if (typeof reason !== 'string') return refused('invalid_input');
       if (reason.length > reasonLimit) return refused('reason_too_long');
       if (typeof tenantId !== 'string' || tenantId.trim() === '') return refused('invalid_input');
@@ -115,7 +115,8 @@ export function createIncidentPageAcknowledgements(): IncidentPageAcknowledgemen
       }
       if (primary === null) return refused('no_primary');
       if (claimedPresent && claimedMember !== primary) return refused('member_mismatch');
-      if (typeof serviceScope !== 'string' || typeof rosterInstant !== 'string') return refused('roster_refused');
+      if (typeof serviceScope !== 'string' || typeof rosterInstant !== 'string')
+        return refused('roster_refused');
 
       const record = Object.freeze({
         tenantId,

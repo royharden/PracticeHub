@@ -18,8 +18,7 @@ export interface RotationResolutionRefusedV1 {
 }
 
 export type RotationResolutionObservationV1 =
-  | RotationResolutionObservedV1
-  | RotationResolutionRefusedV1;
+  RotationResolutionObservedV1 | RotationResolutionRefusedV1;
 
 export interface RotationResolutionRequestV1 {
   readonly rotations: unknown;

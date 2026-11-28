@@ -25,8 +25,7 @@ export interface OnCallRotationPublishRefusedV1 {
 }
 
 export type OnCallRotationPublishObservationV1 =
-  | OnCallRotationPublishObservedV1
-  | OnCallRotationPublishRefusedV1;
+  OnCallRotationPublishObservedV1 | OnCallRotationPublishRefusedV1;
 
 export interface OnCallRotationPublishRequestV1 {
   readonly tenantId: unknown;

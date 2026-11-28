@@ -15,9 +15,7 @@ export interface RotationValidityRefusedV1 {
   readonly code: 'invalid-rotation';
 }
 
-export type RotationValidityObservationV1 =
-  | RotationValidityObservedV1
-  | RotationValidityRefusedV1;
+export type RotationValidityObservationV1 = RotationValidityObservedV1 | RotationValidityRefusedV1;
 
 function refused(): RotationValidityRefusedV1 {
   return Object.freeze({ status: 'refused', code: 'invalid-rotation' });

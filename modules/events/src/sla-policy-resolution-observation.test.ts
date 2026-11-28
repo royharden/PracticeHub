@@ -158,9 +158,9 @@ describe('observeSlaPolicyResolution', () => {
     const dueSpy = vi.spyOn(sla, 'dueAtFor');
     try {
       const refused = { status: 'refused', code: 'invalid-resolution' };
-      expect(observeSlaPolicyResolution(policies, 'synthetic', undefined as unknown as string)).toEqual(
-        refused,
-      );
+      expect(
+        observeSlaPolicyResolution(policies, 'synthetic', undefined as unknown as string),
+      ).toEqual(refused);
       expect(observeSlaPolicyResolution(policies, 'synthetic', '03-01-2026')).toEqual(refused);
       expect(observeSlaPolicyResolution(policies, 'synthetic', '2026-3-01')).toEqual(refused);
       expect(observeSlaPolicyResolution(policies, 'synthetic', '2026-03-01T00:00:00Z')).toEqual(

@@ -17,8 +17,7 @@ export interface DepartureCoverageRefusedV1 {
 }
 
 export type DepartureCoverageObservationV1 =
-  | DepartureCoverageObservedV1
-  | DepartureCoverageRefusedV1;
+  DepartureCoverageObservedV1 | DepartureCoverageRefusedV1;
 
 function refused(): DepartureCoverageRefusedV1 {
   return Object.freeze({ status: 'refused', code: 'invalid-departure' });

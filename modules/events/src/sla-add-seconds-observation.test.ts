@@ -16,7 +16,10 @@ describe('sla add-seconds observation', () => {
   });
 
   it('calls addSeconds and does not copy the rounding', () => {
-    const source = readFileSync(new URL('./sla-add-seconds-observation.ts', import.meta.url), 'utf8');
+    const source = readFileSync(
+      new URL('./sla-add-seconds-observation.ts', import.meta.url),
+      'utf8',
+    );
     expect(source).toContain('addSeconds');
     expect(source).not.toContain('Math.round');
     expect(source).not.toContain('dueAtFor');

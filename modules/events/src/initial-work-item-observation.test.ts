@@ -10,9 +10,7 @@ import * as workitem from './workitem.js';
 
 const LEAK = 'synthetic-open-leak';
 
-function open(
-  overrides: Partial<InitialWorkItemOpenRequestV1> = {},
-): InitialWorkItemOpenRequestV1 {
+function open(overrides: Partial<InitialWorkItemOpenRequestV1> = {}): InitialWorkItemOpenRequestV1 {
   return {
     workItemId: 'synthetic-item',
     origin: 'admin',

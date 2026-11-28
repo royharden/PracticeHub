@@ -18,7 +18,10 @@ const NAMED_CHAIN = [
   { afterMinutes: 15, action: 'page_oncall' as const, target: 'synthetic-rotation' },
 ];
 
-function request(policyOverrides: Record<string, unknown> = {}, top: Record<string, unknown> = {}): SlaPolicyPublishRequestV1 {
+function request(
+  policyOverrides: Record<string, unknown> = {},
+  top: Record<string, unknown> = {},
+): SlaPolicyPublishRequestV1 {
   return {
     tenantId: 'synthetic-tenant',
     actorRef: 'synthetic-actor',

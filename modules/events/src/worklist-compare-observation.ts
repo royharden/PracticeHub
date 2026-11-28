@@ -18,9 +18,7 @@ export interface WorklistCompareRefusedV1 {
   readonly code: 'invalid-compare';
 }
 
-export type WorklistCompareObservationV1 =
-  | WorklistCompareObservedV1
-  | WorklistCompareRefusedV1;
+export type WorklistCompareObservationV1 = WorklistCompareObservedV1 | WorklistCompareRefusedV1;
 
 function refused(): WorklistCompareRefusedV1 {
   return Object.freeze({ status: 'refused', code: 'invalid-compare' });

@@ -44,7 +44,11 @@ export function observeCoverageGap(
   slots: readonly OnCallSlot[],
   input: CoverageGapObservationInput,
 ): CoverageGapObservation {
-  if (typeof input.atIso !== 'string' || typeof input.fromIso !== 'string' || typeof input.toIso !== 'string') {
+  if (
+    typeof input.atIso !== 'string' ||
+    typeof input.fromIso !== 'string' ||
+    typeof input.toIso !== 'string'
+  ) {
     return refused();
   }
   const requiredServiceScope = scopeOf(input.requiredServiceScope);
@@ -53,21 +57,30 @@ export function observeCoverageGap(
 
   try {
     const resolution = resolveOnCall(slots, { atIso: input.atIso, ...scope });
-    const gaps = detectCoverageGaps(slots, { fromIso: input.fromIso, toIso: input.toIso, ...scope });
+    const gaps = detectCoverageGaps(slots, {
+      fromIso: input.fromIso,
+      toIso: input.toIso,
+      ...scope,
+    });
     return Object.freeze({
       status: 'observed',
-      resolution: resolution === null
-        ? null
-        : Object.freeze({
-          ownerRef: resolution.ownerRef,
-          slotId: resolution.slotId,
-          viaOverride: resolution.viaOverride,
-        }),
-      gaps: Object.freeze(gaps.map((gap) => Object.freeze({
-        gapStart: gap.gapStart,
-        gapEnd: gap.gapEnd,
-        reason: gap.reason,
-      }))),
+      resolution:
+        resolution === null
+          ? null
+          : Object.freeze({
+              ownerRef: resolution.ownerRef,
+              slotId: resolution.slotId,
+              viaOverride: resolution.viaOverride,
+            }),
+      gaps: Object.freeze(
+        gaps.map((gap) =>
+          Object.freeze({
+            gapStart: gap.gapStart,
+            gapEnd: gap.gapEnd,
+            reason: gap.reason,
+          }),
+        ),
+      ),
     });
   } catch {
     return refused();

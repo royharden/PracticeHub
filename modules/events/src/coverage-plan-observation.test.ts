@@ -6,9 +6,7 @@ import { observeCoveragePlan } from './coverage-plan-observation.js';
 import * as coverage from './coverage.js';
 import { OnCallError } from './oncall.js';
 
-function window(
-  overrides: Partial<coverage.CoverageWindow> = {},
-): coverage.CoverageWindow {
+function window(overrides: Partial<coverage.CoverageWindow> = {}): coverage.CoverageWindow {
   return {
     coverageId: 'synthetic-coverage',
     ownerRef: 'synthetic-departing',
@@ -83,8 +81,14 @@ describe('observeCoveragePlan', () => {
   });
 
   it('refuses the producer failures with no partial plan and no exception text', () => {
-    const cases: Array<{ readonly input: Parameters<typeof observeCoveragePlan>[0]; readonly sentinel: string }> = [
-      { input: { window: window({ coverageId: 'do-not-leak' }), ownedItems: [] }, sentinel: 'do-not-leak' },
+    const cases: Array<{
+      readonly input: Parameters<typeof observeCoveragePlan>[0];
+      readonly sentinel: string;
+    }> = [
+      {
+        input: { window: window({ coverageId: 'do-not-leak' }), ownedItems: [] },
+        sentinel: 'do-not-leak',
+      },
       {
         input: {
           window: window(),

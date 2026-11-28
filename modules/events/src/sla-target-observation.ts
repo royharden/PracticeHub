@@ -3,12 +3,7 @@
  * The result is not a started timer and not an escalation.
  */
 
-import {
-  slaTimerTypes,
-  targetMinutesFor,
-  type SlaPolicy,
-  type SlaTimerType,
-} from './sla.js';
+import { slaTimerTypes, targetMinutesFor, type SlaPolicy, type SlaTimerType } from './sla.js';
 
 export interface SlaTargetObserved {
   readonly status: 'observed';

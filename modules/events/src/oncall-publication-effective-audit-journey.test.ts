@@ -31,16 +31,18 @@ function rotation(version: number, effectiveOn: string, memberRef: string): OnCa
 
 function grantAt(state: CapabilityGrant['state']): readonly CapabilityGrant[] {
   // Test-only grants; configured production/seed grants are never mutated.
-  return Object.freeze([Object.freeze({
-    capabilityId: 'platform.tasking-engine',
-    tenantId: tenant,
-    scope: Object.freeze({}),
-    state,
-    sinceEventId: 'synthetic-cap:pkg101',
-    evidenceRefs: Object.freeze(['synthetic-evidence:pkg101']),
-    rollbackRef: 'synthetic-rollback:pkg101',
-    synthetic: true,
-  })]);
+  return Object.freeze([
+    Object.freeze({
+      capabilityId: 'platform.tasking-engine',
+      tenantId: tenant,
+      scope: Object.freeze({}),
+      state,
+      sinceEventId: 'synthetic-cap:pkg101',
+      evidenceRefs: Object.freeze(['synthetic-evidence:pkg101']),
+      rollbackRef: 'synthetic-rollback:pkg101',
+      synthetic: true,
+    }),
+  ]);
 }
 
 function fixtures() {
@@ -64,7 +66,10 @@ describe('PKG101 on-call publication -> audit -> effective rotation (in memory)'
     expect(resolveEffectiveRotation(before, location, '2026-05-31')).toBe(v1);
     const input = Object.freeze({ tenantId: tenant, rotation: v2, actorRef: actor, occurredAt });
     const invocation = publishOnCallRotationCommand.invoke(
-      capabilityRegistryV1, grantAt('simulated'), context, input,
+      capabilityRegistryV1,
+      grantAt('simulated'),
+      context,
+      input,
     );
     expect(invocation.decision).toMatchObject({
       allowed: true,
@@ -100,10 +105,14 @@ describe('PKG101 on-call publication -> audit -> effective rotation (in memory)'
       entryHash: emitted.record.entryHash,
     });
     expect(emitted.state.get(`${tenant}|2026-05-01`)).toEqual({
-      seq: 1, head: emitted.record.entryHash,
+      seq: 1,
+      head: emitted.record.entryHash,
     });
     expect(audit.verifyAuditChain([emitted.record])).toEqual({
-      valid: true, chains: 1, records: 1, breaks: [],
+      valid: true,
+      chains: 1,
+      records: 1,
+      breaks: [],
     });
     expect(audit.emptyChainState.size).toBe(0);
 
@@ -114,7 +123,9 @@ describe('PKG101 on-call publication -> audit -> effective rotation (in memory)'
     expect(resolveEffectiveRotation(catalog, location, '2026-06-01')).toBe(v2);
     expect(resolveEffectiveRotation(catalog, location, '2026-06-02')).toBe(v2);
     expect(resolveEffectiveRotation(catalog, 'loc-synthetic-south', '2026-06-01')).toBe(elsewhere);
-    expect(resolveEffectiveRotation(catalog, 'loc-synthetic-unknown', '2026-06-01')).toBeUndefined();
+    expect(
+      resolveEffectiveRotation(catalog, 'loc-synthetic-unknown', '2026-06-01'),
+    ).toBeUndefined();
     expect(JSON.stringify(catalog)).toBe(catalogSnapshot);
     expect(JSON.stringify({ v1, v2, elsewhere, before })).toBe(snapshot);
     expect(before).toEqual([elsewhere, v1]);
@@ -126,7 +137,8 @@ describe('PKG101 on-call publication -> audit -> effective rotation (in memory)'
     // and installs the malformed rotation after a failed domain result.
     const { v1, v2, before } = fixtures();
     const malformed = Object.freeze({
-      ...v2, serviceScopes: Object.freeze(['concierge-urgent', 'longevity', 'uncovered']),
+      ...v2,
+      serviceScopes: Object.freeze(['concierge-urgent', 'longevity', 'uncovered']),
     });
     const snapshot = JSON.stringify({ before, malformed });
     let catalog: readonly OnCallRotation[] = before;
@@ -135,17 +147,23 @@ describe('PKG101 on-call publication -> audit -> effective rotation (in memory)'
     try {
       expect(() => {
         const invocation = publishOnCallRotationCommand.invoke(
-          capabilityRegistryV1, grantAt('simulated'), context,
+          capabilityRegistryV1,
+          grantAt('simulated'),
+          context,
           { tenantId: tenant, rotation: malformed, actorRef: actor, occurredAt },
         );
         const emitted = audit.emitAuditEvent(audit.emptyChainState, {
-          ...invocation.result.auditInput, auditId: 'pkg101-malformed-must-not-emit', synthetic: true,
+          ...invocation.result.auditInput,
+          auditId: 'pkg101-malformed-must-not-emit',
+          synthetic: true,
         });
         records.push(emitted.record);
         catalog = Object.freeze([...catalog, invocation.result.rotation]);
-      }).toThrow(new OnCallError(
-        'rotation oncall-synthetic-north is 24x7 but no provisioned member covers service scope "uncovered"',
-      ));
+      }).toThrow(
+        new OnCallError(
+          'rotation oncall-synthetic-north is 24x7 but no provisioned member covers service scope "uncovered"',
+        ),
+      );
       expect(emitter).not.toHaveBeenCalled();
       expect(records).toEqual([]);
       expect(catalog).toBe(before);
@@ -172,13 +190,23 @@ describe('PKG101 on-call publication -> audit -> effective rotation (in memory)'
       try {
         expect(() => {
           const invocation = publishOnCallRotationCommand.invoke(
-            capabilityRegistryV1, grants, context, {
-              tenantId: tenant, actorRef: actor, occurredAt,
-              get rotation() { rotationReads += 1; return v2; },
+            capabilityRegistryV1,
+            grants,
+            context,
+            {
+              tenantId: tenant,
+              actorRef: actor,
+              occurredAt,
+              get rotation() {
+                rotationReads += 1;
+                return v2;
+              },
             },
           );
           const emitted = audit.emitAuditEvent(audit.emptyChainState, {
-            ...invocation.result.auditInput, auditId: `pkg101-${state}-must-not-emit`, synthetic: true,
+            ...invocation.result.auditInput,
+            auditId: `pkg101-${state}-must-not-emit`,
+            synthetic: true,
           });
           records.push(emitted.record);
           catalog = Object.freeze([...catalog, invocation.result.rotation]);

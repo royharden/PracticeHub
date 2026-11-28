@@ -5,7 +5,12 @@
 
 import { slaTimerStates, slaTimerTypes } from './sla.js';
 import type { SlaTimer } from './sla.js';
-import { workItemOrigins, workItemPriorities, workItemRisks, workItemStatuses } from './workitem.js';
+import {
+  workItemOrigins,
+  workItemPriorities,
+  workItemRisks,
+  workItemStatuses,
+} from './workitem.js';
 import type { WorkItem } from './workitem.js';
 import { toWorklistEntry } from './worklist.js';
 import type { WorklistEntry } from './worklist.js';
@@ -37,7 +42,9 @@ function isListed<T extends string>(value: unknown, allowed: readonly T[]): valu
 }
 
 function isIsoInstant(value: unknown): value is string {
-  return typeof value === 'string' && isoInstantPattern.test(value) && !Number.isNaN(Date.parse(value));
+  return (
+    typeof value === 'string' && isoInstantPattern.test(value) && !Number.isNaN(Date.parse(value))
+  );
 }
 
 function isSafeInteger(value: unknown): value is number {
@@ -89,13 +96,16 @@ function parseItem(value: unknown): WorkItem | null {
   const lastEventSeq = value['lastEventSeq'];
   if (typeof workItemId !== 'string') return null;
   if (!isListed(origin, workItemOrigins)) return null;
-  if (subjectRef === undefined || typeof purpose !== 'string' || !isListed(risk, workItemRisks)) return null;
+  if (subjectRef === undefined || typeof purpose !== 'string' || !isListed(risk, workItemRisks))
+    return null;
   if (typeof serviceTier !== 'string' || slaPolicyId === undefined) return null;
   if (!(policyVersion === null || isSafeInteger(policyVersion))) return null;
   if (typeof hasSla !== 'boolean' || !isListed(status, workItemStatuses)) return null;
-  if (!isListed(priority, workItemPriorities) || ownerRef === undefined || poolId === undefined) return null;
+  if (!isListed(priority, workItemPriorities) || ownerRef === undefined || poolId === undefined)
+    return null;
   if (watchers === null || typeof escalated !== 'boolean' || !isIsoInstant(openedAt)) return null;
-  if (responseDueAt === undefined || firstOwnedAt === undefined || !isSafeInteger(lastEventSeq)) return null;
+  if (responseDueAt === undefined || firstOwnedAt === undefined || !isSafeInteger(lastEventSeq))
+    return null;
   const item: WorkItem = {
     workItemId,
     origin,

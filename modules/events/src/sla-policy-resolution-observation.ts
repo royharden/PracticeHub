@@ -16,8 +16,7 @@ export interface SlaPolicyResolutionRefusedV1 {
 }
 
 export type SlaPolicyResolutionObservationV1 =
-  | SlaPolicyResolutionObservedV1
-  | SlaPolicyResolutionRefusedV1;
+  SlaPolicyResolutionObservedV1 | SlaPolicyResolutionRefusedV1;
 
 const calendarDate = /^\d{4}-\d{2}-\d{2}$/;
 
