@@ -398,6 +398,7 @@ describe('asynchronous production migration transport', () => {
     mode: 'success' | 'sql-error' | 'timeout' | 'mismatch' | 'unknown' = 'success',
     treeReleased = true,
     failMainRelease = false,
+    observerFailures: { execution?: Error; release?: Error } = {},
   ) {
     let backendPresent = false;
     const termination = vi.fn();
@@ -457,6 +458,7 @@ describe('asynchronous production migration transport', () => {
         },
         end: (input: Buffer | string) => {
           const text = input.toString();
+          if (!isMigration && observerFailures.execution) throw observerFailures.execution;
           if (isMigration) {
             if (mode === 'timeout' || mode === 'mismatch') return;
             backendPresent = false;
@@ -490,6 +492,10 @@ describe('asynchronous production migration transport', () => {
       return child as unknown as ChildProcess;
     });
     const release = vi.fn(async (child: ChildProcess) => {
+      const index = spawnFake.mock.results.findIndex((result) => result.value === child);
+      const args = spawnFake.mock.calls[index]?.[1];
+      if (args?.some((arg) => arg.startsWith('PGAPPNAME=ph_observe_')) && observerFailures.release)
+        throw observerFailures.release;
       if (failMainRelease && child === spawnFake.mock.results[0]?.value)
         throw new Error('first main release failure');
       if (!treeReleased) throw new Error('Local process-tree release UNKNOWN');
@@ -573,6 +579,49 @@ describe('asynchronous production migration transport', () => {
       runMigrationsAsync([file()], async () => ({ status: 0, stdout: 'wrong marker', stderr: '' })),
     ).rejects.toThrow(/Missing\/invalid journal readback/);
   });
+  it.each(['execution', 'release', 'both'] as const)(
+    'adds safe observer boundary metadata for %s failures and retains original errors',
+    async (which) => {
+      const secret = 'SYNTHETIC_OBSERVER_SECRET_DO_NOT_RECORD';
+      const execution = new Error(secret + '-execution');
+      const release = new Error(secret + '-release');
+      const expected = [
+        ...(which !== 'release' ? [execution] : []),
+        ...(which !== 'execution' ? [release] : []),
+      ];
+      const f = simulation('success', true, false, {
+        ...(which !== 'release' ? { execution } : {}),
+        ...(which !== 'execution' ? { release } : {}),
+      });
+      let failure: unknown;
+      try {
+        await f.run();
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure).toBeInstanceOf(AggregateError);
+      const nested = (failure as AggregateError).errors as unknown[];
+      const observer = nested.find(
+        (error) =>
+          error instanceof AggregateError &&
+          error.message === 'Unresolved observer execution/release',
+      ) as AggregateError & {
+        observerDiagnostics: unknown;
+      };
+      expect(observer).toBeInstanceOf(AggregateError);
+      expect(observer.errors).toEqual(expected);
+      expected.forEach((error, index) => expect(observer.errors[index]).toBe(error));
+      expect(observer.observerDiagnostics).toEqual({
+        stage: 'observer-query',
+        executionFailed: which !== 'release',
+        releaseFailed: which !== 'execution',
+        errorCount: expected.length,
+      });
+      expect(JSON.stringify(observer.observerDiagnostics)).not.toContain(secret);
+      expect(Object.isFrozen(observer.observerDiagnostics)).toBe(true);
+      expect(f.termination).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('supervised migration target preflight commands', () => {

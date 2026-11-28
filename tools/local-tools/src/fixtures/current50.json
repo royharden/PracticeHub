@@ -1,0 +1,260 @@
+{
+  "synthetic": true,
+  "pins": [
+    {
+      "path": "modules/platform-core/migrations/0001-tenancy.sql",
+      "sha256": "72645c4c814107fe2159e3eed91ecdc7085acbc64f40b35f90b376d1be124145",
+      "bytes": 8357
+    },
+    {
+      "path": "modules/platform-core/migrations/0002-jurisdiction.sql",
+      "sha256": "6e0aa368f9549faa2ac9a4ca1c2b548b7d0a22ccc6026bcfa0194c57c914c05f",
+      "bytes": 6969
+    },
+    {
+      "path": "modules/platform-core/migrations/0003-capability.sql",
+      "sha256": "532754d7fbffddb4afbde2312f41188af9e62d602d97cbe9cd18a4b70008ff39",
+      "bytes": 6691
+    },
+    {
+      "path": "modules/identity/migrations/0004-identity.sql",
+      "sha256": "676cf08c775a30d96fa794b85656a577950930b9067253b4a10dff7d34115d9b",
+      "bytes": 20386
+    },
+    {
+      "path": "modules/identity/migrations/0005-authn.sql",
+      "sha256": "bfd3fb713068886ec26a444ecef74c672e95f8d799875f4e03f94a2642fdb560",
+      "bytes": 14489
+    },
+    {
+      "path": "modules/identity/migrations/0006-merge.sql",
+      "sha256": "fdce411707c1ad171085b68facfa1e8657ad07d704b17acc4aadb58004604024",
+      "bytes": 12604
+    },
+    {
+      "path": "modules/audit-evidence/migrations/0007-audit.sql",
+      "sha256": "a7ed7ad042367ff4f93ba8c45d8dc1332b7fd93e5437dab965f799e67d3cc86d",
+      "bytes": 12693
+    },
+    {
+      "path": "modules/identity/migrations/0008-pdp.sql",
+      "sha256": "4767b9fce64b89ba7dc112c4419de541675a6ec91555ee74c35272bc13afbac6",
+      "bytes": 16402
+    },
+    {
+      "path": "modules/consent/migrations/0009-consent.sql",
+      "sha256": "35287bdb0f5368ff2654ec55285bdb2f99806fa2e6bfcb90f3120260eb4e9016",
+      "bytes": 10100
+    },
+    {
+      "path": "modules/events/migrations/0010-events.sql",
+      "sha256": "29c84d0663c8b72316280c2038d679f845b3a1e5944a559efc4f174a74a4702a",
+      "bytes": 9456
+    },
+    {
+      "path": "modules/consent/migrations/0011-policy-clocks.sql",
+      "sha256": "0f62eee59ee16d4fa272aeb49f481e26019f29b90ff03ed2376f414dfcc0db00",
+      "bytes": 18245
+    },
+    {
+      "path": "modules/events/migrations/0012-workitems.sql",
+      "sha256": "f49e9697ddcc448f3da8b8dc0d479948f6e9a720c523e21397a5a854b776581b",
+      "bytes": 13550
+    },
+    {
+      "path": "modules/identity/migrations/0013-elevation.sql",
+      "sha256": "de112a9637069255f987b2b5271da3880c82688c29ccada86bf15b79210cb99e",
+      "bytes": 15863
+    },
+    {
+      "path": "modules/events/migrations/0014-oncall.sql",
+      "sha256": "cbc814d72bb2407e48a4047c6fc44eec10f300b54fa384291f508436c8673e76",
+      "bytes": 11384
+    },
+    {
+      "path": "modules/documents/migrations/0015-documents.sql",
+      "sha256": "9b6490d4dee619674eb5e45ddea5a7e7d0c12b02a8bdc21630860f74e74bf38c",
+      "bytes": 11635
+    },
+    {
+      "path": "modules/documents/migrations/0016-documents-records.sql",
+      "sha256": "feab8b158ab0d0fe6dfef07497b59622e921865f46e62ef6b9dd8c561d989d05",
+      "bytes": 12379
+    },
+    {
+      "path": "modules/platform-integration/migrations/0017-vendor-registry.sql",
+      "sha256": "3d28f32d91ac0bc571978b108a17fc35e101a89e146cec8fbd7ecac2edb94d42",
+      "bytes": 12315
+    },
+    {
+      "path": "modules/comms/migrations/0018-thread.sql",
+      "sha256": "0bae58aeef28e8e115b0b315fb9b76c2cac751b87e12fe9e253db9d0a7102894",
+      "bytes": 6197
+    },
+    {
+      "path": "modules/payments-ledger/migrations/0019-cash-ledger.sql",
+      "sha256": "87035a5d9b27fdc545f6b0e1052ff48ea20da34576346bb909634da13587a49a",
+      "bytes": 9943
+    },
+    {
+      "path": "modules/membership-entitlements/migrations/0020-entitlement-ledger.sql",
+      "sha256": "4d56d1dc6fc48aae7092701bf9f7f0aed682a96da5516dbcc3a8f6ca9a4c1e95",
+      "bytes": 4865
+    },
+    {
+      "path": "modules/payments-ledger/migrations/0021-ledger-v2.sql",
+      "sha256": "dacade4469c78d5dfd5a0fa08c23a430ada4be349e1f90b56f5ed22fdbdf5f49",
+      "bytes": 4240
+    },
+    {
+      "path": "modules/catalog-cash/migrations/0021-paid-service.sql",
+      "sha256": "1dbaffa1d65fcda1bd93037de61ead6ab3a01108db147cf80c80e7ffdb8c5e84",
+      "bytes": 7483
+    },
+    {
+      "path": "modules/payments-ledger/migrations/0022-statements.sql",
+      "sha256": "d6f807710e73b55633292a9710f96b8d1701bfaf68ba8a4273d300c63e92af8c",
+      "bytes": 3879
+    },
+    {
+      "path": "modules/ai-gateway/migrations/0023-ai-gateway.sql",
+      "sha256": "c11aa9261b54edd63874895bcf4d877310ef506ea6c57bc75b7ab089a5057afd",
+      "bytes": 8822
+    },
+    {
+      "path": "modules/portal-intake/migrations/0024-portal-intake.sql",
+      "sha256": "c9a436dda10a5c77c0dd62530716df80f1bdf18d7d05169c775dc106349d8078",
+      "bytes": 17208
+    },
+    {
+      "path": "modules/analytics/migrations/0026-analytics.sql",
+      "sha256": "eb504fe7f2ededbc17b2728748131e6448a3b71db23886602c3560819265603d",
+      "bytes": 10932
+    },
+    {
+      "path": "modules/migration/migrations/0027-migration.sql",
+      "sha256": "7e0887b50c7a8f05422c511e9f057bf0f0c7aaeb1b69568d9b5e280dabad9f17",
+      "bytes": 24050
+    },
+    {
+      "path": "modules/events/migrations/0028-event-delivery-parks.sql",
+      "sha256": "a058776ea0eca1962d691885824ff7f0c1df867814016623a9b6af0a62f44638",
+      "bytes": 991
+    },
+    {
+      "path": "modules/breach-case/migrations/0030-breach-case.sql",
+      "sha256": "868db3c5176c7a7b0fa7760e25085b4eb7676ccdfc7d55c058f14d524c0d2e41",
+      "bytes": 20397
+    },
+    {
+      "path": "modules/voice/migrations/0035-voice.sql",
+      "sha256": "fad0acf665a8367ee86a2725b6e05365704ae7a77bb83b7b4394ea6c054e8c37",
+      "bytes": 4096
+    },
+    {
+      "path": "modules/clinical-contracts/migrations/0036-clinical-contracts.sql",
+      "sha256": "3f64dbf43fdb5e2b9767176fb4c2b44a8311c57392d7c31926096941d1990d16",
+      "bytes": 318
+    },
+    {
+      "path": "modules/catalog/migrations/0037-catalog.sql",
+      "sha256": "d7665f144098c00f2f0c0b04501c18fc75905fb4786a9f599d1434906dfa77ca",
+      "bytes": 5653
+    },
+    {
+      "path": "modules/membership/migrations/0038-membership.sql",
+      "sha256": "b16541302678292d27b78b756e74d44967f03e121f2d499362547c1d82c90d79",
+      "bytes": 4337
+    },
+    {
+      "path": "modules/entitlements/migrations/0041-entitlements.sql",
+      "sha256": "916ce7f82b0e68bbfac2968858008934d5d8f59a74488bdd3f348d5b0cf1b484",
+      "bytes": 1776
+    },
+    {
+      "path": "modules/athena-cutover/migrations/0046-athena-cutover.sql",
+      "sha256": "042078c2caccf04d17a28fc164402cb52c218fb644ab974d36ddfd31b1907a01",
+      "bytes": 149
+    },
+    {
+      "path": "modules/vintage-import/migrations/0047-vintage-import.sql",
+      "sha256": "1d863eaade8570fe8cf70f28a3d7c3ca08fed70da45f1b31d36a038022d99be7",
+      "bytes": 4333
+    },
+    {
+      "path": "modules/acquisition-rehearsal/migrations/0049-acquisition-rehearsal.sql",
+      "sha256": "bb447d26e22780d076353d8a490f08d1b0e95b7354336c531ad23fc6e8b5ec26",
+      "bytes": 2293
+    },
+    {
+      "path": "modules/tenant-white-label/migrations/0056-tenant-white-label.sql",
+      "sha256": "10a871d15453bd10130981bf30a2cbb74e6824f2f0a0c34d0c5a09ded76a6a70",
+      "bytes": 2031
+    },
+    {
+      "path": "modules/catalog/migrations/0061-wp051-catalog-gfe.sql",
+      "sha256": "355eb2aaf93109e66e67545ffa407d47bd3d161d1d0cabbe697e91bb566b93bc",
+      "bytes": 5403
+    },
+    {
+      "path": "modules/labs/migrations/0064-labs.sql",
+      "sha256": "4f5272e014052c457128cfd557e2555f469c5f8e31dc1d1f51a562d759ecbd6e",
+      "bytes": 8382
+    },
+    {
+      "path": "modules/labs/migrations/0065-labs-device.sql",
+      "sha256": "0e3f9c2584ca27795f98c4ef5c0716f08e37ed029182bf1e1b9b6d01add8c48a",
+      "bytes": 3083
+    },
+    {
+      "path": "modules/inventory/migrations/0066-wp075-inventory.sql",
+      "sha256": "7bf23488a15f877bc9489a0e1733747cb28921d8c355fa0b3c09879d99c24ad1",
+      "bytes": 6433
+    },
+    {
+      "path": "modules/reviews/migrations/0067-wp073-reviews.sql",
+      "sha256": "2640aeae0cd3423599e40d96c97b641e493eb0e75147b6e8fc5d8326b61bddc3",
+      "bytes": 4262
+    },
+    {
+      "path": "modules/payments-ledger/migrations/0068-ledger-v2-governance.sql",
+      "sha256": "01a3464a7d6a57d76a9ed9e79f81bfee7f914f6880b999e54124ae04cad568df",
+      "bytes": 7146
+    },
+    {
+      "path": "modules/payments-ledger/migrations/0069-dunning-deceased-stop.sql",
+      "sha256": "a3e3e9c07ec171ca5def0225ef62f6a90e3ee34e115886f445d9e93655bf3658",
+      "bytes": 3193
+    },
+    {
+      "path": "modules/payments-ledger/migrations/0070-oig-exception-report.sql",
+      "sha256": "13afa474ee8fa2733de3a0573dc1958478f2ba3ffbbc9405d99bde1b9abc7a28",
+      "bytes": 2398
+    },
+    {
+      "path": "modules/payments-ledger/migrations/0071-write-off-open-receivable.sql",
+      "sha256": "5b932edd12355f12d97721b38dbc9a04e69b71c16d013290e7a803148335b814",
+      "bytes": 2609
+    },
+    {
+      "path": "modules/payments-ledger/migrations/0072-ledger-rls-coverage.sql",
+      "sha256": "720ad4d06d92706ee017a8217ccdd8f954cfd6d6c9114fbefa5e0ff48c46c527",
+      "bytes": 1810
+    },
+    {
+      "path": "modules/labs/migrations/0073-labs-hardening.sql",
+      "sha256": "f3b1cdc354d6af628e437420901c2903ffdffc3885831d33c9c4bebbf5c01a95",
+      "bytes": 35596
+    },
+    {
+      "path": "modules/inventory/migrations/0074-inventory-recall-events.sql",
+      "sha256": "3ab57dd953104cb19eeb9045c5f97fb0fa3605979ec007fc5fe97b0d316f566e",
+      "bytes": 9523
+    },
+    {
+      "path": "modules/documents/migrations/0075-documents-esign-request-id.sql",
+      "sha256": "33f743da9ad99bf3cd833d1fce35b5d8ffe6c1f637d75a7c21ad4bf394f0bbdf",
+      "bytes": 882
+    }
+  ]
+}
