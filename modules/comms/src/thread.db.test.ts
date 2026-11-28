@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -15,26 +16,50 @@ import {
 } from './workitem-consumer.js';
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
-const host = process.env['PRACTICEHUB_DB_HOST'] ?? '127.0.0.1';
-const port = Number(process.env['PRACTICEHUB_DB_PORT'] ?? '55432');
+const tenant = 'northwind-synthetic';
+const run = randomUUID();
+const key = (label: string): string => `${label}-${run}`;
+const disposable = process.env['PRACTICEHUB_COMMS_V1_DISPOSABLE_RUN'];
+const isolatedPort = process.env['PRACTICEHUB_COMMS_V1_DISPOSABLE_PORT'];
+const isolated = disposable !== undefined || isolatedPort !== undefined;
+if (
+  isolated &&
+  (!disposable ||
+    !/^[a-f0-9]{32}$/.test(disposable) ||
+    !isolatedPort ||
+    process.env['PRACTICEHUB_DB_HOST'] !== undefined ||
+    process.env['PRACTICEHUB_DB_PORT'] !== undefined)
+)
+  throw new Error('Dedicated v1 run and port required, without prepared endpoint inputs');
+const host = isolated ? '127.0.0.1' : process.env['PRACTICEHUB_DB_HOST'];
+const port = Number(isolated ? isolatedPort : process.env['PRACTICEHUB_DB_PORT']);
+if (
+  !host ||
+  !['127.0.0.1', '::1'].includes(host) ||
+  !Number.isInteger(port) ||
+  port < 1 ||
+  port > 65535
+)
+  throw new Error('Explicit v1 loopback endpoint required');
+const database = isolated ? `ph_comms_v1_${disposable}` : 'practicehub';
 const owner = new Client({
   host,
   port,
-  database: 'practicehub',
+  database,
   user: 'practicehub',
   password: 'practicehub_synthetic_local',
 });
 const app = new Client({
   host,
   port,
-  database: 'practicehub',
+  database,
   user: 'practicehub_app',
   password: 'practicehub_app_synthetic_local',
 });
 const app2 = new Client({
   host,
   port,
-  database: 'practicehub',
+  database,
   user: 'practicehub_app',
   password: 'practicehub_app_synthetic_local',
 });
@@ -51,28 +76,111 @@ const provisioning = [
 
 beforeAll(async () => {
   await owner.connect();
-  for (const path of provisioning) await owner.query(readFileSync(`${repoRoot}/${path}`, 'utf8'));
+  if (isolated) {
+    const custody = await owner.query(
+      `SELECT current_database() = $1 AND shobj_description(oid, 'pg_database') = $2
+       AND to_regnamespace('comms') IS NULL AS owned FROM pg_database WHERE datname = current_database()`,
+      [database, `practicehub:wp044:v1:disposable:${disposable}`],
+    );
+    if (custody.rows[0]?.owned !== true) throw new Error('Disposable v1 custody mismatch');
+    for (const path of provisioning) await owner.query(readFileSync(`${repoRoot}/${path}`, 'utf8'));
+  }
+  const ready = await owner.query(
+    `SELECT to_regclass('comms.thread') IS NOT NULL AND EXISTS
+     (SELECT 1 FROM events.sla_policy WHERE tenant_id=$1 AND policy_id='sla-concierge' AND version=1) AS ready`,
+    [tenant],
+  );
+  if (ready.rows[0]?.ready !== true) throw new Error('Prepared v1 schema or SLA seed missing');
   await app.connect();
   await app2.connect();
 });
 
 afterAll(async () => {
-  await app2.end();
-  await app.end();
-  await owner.end();
+  try {
+    await releaseAndClean('close');
+  } finally {
+    await owner.end();
+  }
 });
 
-afterEach(async () => {
-  await app.query('ROLLBACK').catch(() => undefined);
-  await app2.query('ROLLBACK').catch(() => undefined);
-  await owner.query(`DELETE FROM comms.delivery_receipt WHERE message_id LIKE 'db-%'`);
-  await owner.query(`DELETE FROM comms.thread_message WHERE message_id LIKE 'db-%'`);
-  await owner.query(`DELETE FROM comms.holding_task_effect WHERE work_item_ref LIKE 'db-%'`);
-  await owner.query(`DELETE FROM comms.thread WHERE thread_id LIKE 'db-%'`);
-  await owner.query(`DELETE FROM events.sla_timer WHERE work_item_id LIKE 'db-%'`);
-  await owner.query(`DELETE FROM events.work_item_event WHERE work_item_id LIKE 'db-%'`);
-  await owner.query(`DELETE FROM events.work_item WHERE work_item_id LIKE 'db-%'`);
-});
+let committed: { thread: string; work: string; fence?: string } | undefined;
+
+async function commitFixture(thread: string, work: string, fence?: string): Promise<void> {
+  if (committed) throw new Error('Previous committed fixture still needs cleanup');
+  await app.query('COMMIT');
+  committed = { thread, work, ...(fence === undefined ? {} : { fence }) };
+}
+
+// A rejected ROLLBACK does not establish that the session released its locks.
+async function releaseAndClean(action: 'rollback' | 'close'): Promise<void> {
+  const errors: unknown[] = [];
+  const releases = await Promise.allSettled(
+    [app, app2].map(async (client) => {
+      if (action === 'rollback') {
+        try {
+          await client.query('ROLLBACK');
+          return;
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+      await client.end();
+    }),
+  );
+  for (const release of releases) {
+    if (release.status === 'rejected') errors.push(release.reason);
+  }
+  if (releases.some((release) => release.status === 'rejected')) {
+    throw new AggregateError(
+      errors,
+      'Application session closure unconfirmed; owner cleanup deferred',
+    );
+  }
+
+  try {
+    await cleanCommittedFixture();
+  } catch (error) {
+    errors.push(error);
+  }
+  if (errors.length)
+    throw new AggregateError(errors, 'Failed to release clients or clean v1 fixtures');
+}
+
+afterEach(() => releaseAndClean('rollback'));
+
+async function cleanCommittedFixture(): Promise<void> {
+  if (!committed) return;
+  const { thread, work, fence } = committed;
+  await owner.query('BEGIN');
+  try {
+    if (fence)
+      await owner.query(
+        'DELETE FROM comms.holding_task_effect WHERE tenant_id=$1 AND work_item_ref=$2 AND idempotency_key=$3',
+        [tenant, work, fence],
+      );
+    await owner.query(
+      'DELETE FROM comms.thread WHERE tenant_id=$1 AND thread_id=$2 AND work_item_ref=$3',
+      [tenant, thread, work],
+    );
+    await owner.query('DELETE FROM events.sla_timer WHERE tenant_id=$1 AND work_item_id=$2', [
+      tenant,
+      work,
+    ]);
+    await owner.query('DELETE FROM events.work_item_event WHERE tenant_id=$1 AND work_item_id=$2', [
+      tenant,
+      work,
+    ]);
+    await owner.query('DELETE FROM events.work_item WHERE tenant_id=$1 AND work_item_id=$2', [
+      tenant,
+      work,
+    ]);
+    await owner.query('COMMIT');
+    committed = undefined;
+  } catch (error) {
+    await owner.query('ROLLBACK');
+    throw error;
+  }
+}
 
 async function begin(): Promise<void> {
   await app.query('BEGIN');
@@ -88,73 +196,86 @@ describe('Thread database concurrency and idempotency', () => {
   it('locks live message state so a stale receipt cannot regress delivered', async () => {
     await begin();
     try {
-      await app.query(`INSERT INTO comms.thread
+      await app.query(
+        `INSERT INTO comms.thread
         (tenant_id,thread_id,person_ref,work_item_ref,channel,purpose,owner_ref,escalated,status,synthetic)
-        VALUES ('northwind-synthetic','db-thread-receipt','person-1','work-db-receipt','sms','treatment','guide-1',false,'open',true)`);
-      await app.query(`INSERT INTO comms.thread_message
+        VALUES ($1,$2,'person-1',$3,'sms','treatment','guide-1',false,'open',true)`,
+        [tenant, key('db-thread-receipt'), key('work-db-receipt')],
+      );
+      await app.query(
+        `INSERT INTO comms.thread_message
         (tenant_id,thread_id,message_id,direction,content_ref,vendor_event_key,effect_key,delivery_state,holding,occurred_at,synthetic)
-        VALUES ('northwind-synthetic','db-thread-receipt','db-message-receipt','outbound','content:1','vendor-db-1','effect-db-1','unknown',false,'2026-09-12T14:00:00Z',true)`);
+        VALUES ($1,$2,$3,'outbound','content:1',$4,$5,'unknown',false,'2026-09-12T14:00:00Z',true)`,
+        [
+          tenant,
+          key('db-thread-receipt'),
+          key('db-message-receipt'),
+          key('vendor-db-1'),
+          key('effect-db-1'),
+        ],
+      );
       const stale = recordMessage(
         openThread({
           tenantId: 'northwind-synthetic',
-          threadId: 'db-thread-receipt',
+          threadId: key('db-thread-receipt'),
           personRef: 'person-1',
-          workItemId: 'work-db-receipt',
+          workItemId: key('work-db-receipt'),
           channel: 'sms',
           purpose: 'treatment',
           ownerRef: 'guide-1',
         }),
         {
-          messageId: 'db-message-receipt',
+          messageId: key('db-message-receipt'),
           direction: 'outbound',
           contentRef: 'content:1',
           occurredAt: '2026-09-12T14:00:00Z',
-          vendorEventKey: 'vendor-db-1',
-          effectKey: 'effect-db-1',
+          vendorEventKey: key('vendor-db-1'),
+          effectKey: key('effect-db-1'),
           holding: false,
         },
       );
       await applyDeliveryReceipt(app, stale, {
-        receiptId: 'db-receipt-accepted',
-        messageId: 'db-message-receipt',
-        messageVendorEventKey: 'vendor-db-1',
-        receiptEventKey: 'receipt-event-db-accepted',
-        effectKey: 'effect-db-1',
+        receiptId: key('db-receipt-accepted'),
+        messageId: key('db-message-receipt'),
+        messageVendorEventKey: key('vendor-db-1'),
+        receiptEventKey: key('receipt-event-db-accepted'),
+        effectKey: key('effect-db-1'),
         outcome: 'accepted',
         observedAt: '2026-09-12T14:01:00Z',
       });
       await applyDeliveryReceipt(app, stale, {
-        receiptId: 'db-receipt-delivered',
-        messageId: 'db-message-receipt',
-        messageVendorEventKey: 'vendor-db-1',
-        receiptEventKey: 'receipt-event-db-delivered',
-        effectKey: 'effect-db-1',
+        receiptId: key('db-receipt-delivered'),
+        messageId: key('db-message-receipt'),
+        messageVendorEventKey: key('vendor-db-1'),
+        receiptEventKey: key('receipt-event-db-delivered'),
+        effectKey: key('effect-db-1'),
         outcome: 'delivered',
         observedAt: '2026-09-12T14:01:30Z',
       });
       await applyDeliveryReceipt(app, stale, {
-        receiptId: 'db-receipt-accepted',
-        messageId: 'db-message-receipt',
-        messageVendorEventKey: 'vendor-db-1',
-        receiptEventKey: 'receipt-event-db-accepted',
-        effectKey: 'effect-db-1',
+        receiptId: key('db-receipt-accepted'),
+        messageId: key('db-message-receipt'),
+        messageVendorEventKey: key('vendor-db-1'),
+        receiptEventKey: key('receipt-event-db-accepted'),
+        effectKey: key('effect-db-1'),
         outcome: 'accepted',
         observedAt: '2026-09-12T14:01:00.000Z',
       });
       await expect(
         applyDeliveryReceipt(app, stale, {
-          receiptId: 'db-receipt-late',
-          messageId: 'db-message-receipt',
-          messageVendorEventKey: 'vendor-db-1',
-          receiptEventKey: 'receipt-event-db-late',
-          effectKey: 'effect-db-1',
+          receiptId: key('db-receipt-late'),
+          messageId: key('db-message-receipt'),
+          messageVendorEventKey: key('vendor-db-1'),
+          receiptEventKey: key('receipt-event-db-late'),
+          effectKey: key('effect-db-1'),
           outcome: 'accepted',
           observedAt: '2026-09-12T14:02:00Z',
         }),
       ).rejects.toThrow('regress a terminal');
       const receiptCount = await app.query(
         `SELECT count(*)::int AS count FROM comms.delivery_receipt
-          WHERE message_id='db-message-receipt'`,
+          WHERE tenant_id=$1 AND message_id=$2`,
+        [tenant, key('db-message-receipt')],
       );
       expect(receiptCount.rows[0]?.['count']).toBe(2);
     } finally {
@@ -167,9 +288,9 @@ describe('Thread database concurrency and idempotency', () => {
     try {
       const opened = await openAccountableThread(app, {
         tenantId: 'northwind-synthetic',
-        threadId: 'db-thread-holding',
+        threadId: key('db-thread-holding'),
         personRef: 'person-1',
-        workItemId: 'db-work-holding',
+        workItemId: key('db-work-holding'),
         ownerRef: 'guide-1',
         poolId: null,
         serviceTier: 'concierge',
@@ -209,7 +330,7 @@ describe('Thread database concurrency and idempotency', () => {
       });
       const input = {
         tenantId: 'northwind-synthetic',
-        idempotencyKey: 'holding-db-1',
+        idempotencyKey: key('holding-db-1'),
         events,
         createdAt: '2026-09-12T14:05:00Z',
       };
@@ -226,7 +347,8 @@ describe('Thread database concurrency and idempotency', () => {
         'changed intent',
       );
       const rows = await app.query(
-        `SELECT count(*)::int AS count FROM comms.holding_task_effect WHERE idempotency_key='holding-db-1'`,
+        `SELECT count(*)::int AS count FROM comms.holding_task_effect WHERE tenant_id=$1 AND idempotency_key=$2`,
+        [tenant, key('holding-db-1')],
       );
       expect(rows.rows[0]?.['count']).toBe(1);
     } finally {
@@ -238,9 +360,9 @@ describe('Thread database concurrency and idempotency', () => {
     await begin();
     const opened = await openAccountableThread(app, {
       tenantId: 'northwind-synthetic',
-      threadId: 'db-thread-race',
+      threadId: key('db-thread-race'),
       personRef: 'person-1',
-      workItemId: 'db-work-race',
+      workItemId: key('db-work-race'),
       ownerRef: null,
       poolId: 'guide-pool',
       serviceTier: 'concierge',
@@ -250,9 +372,9 @@ describe('Thread database concurrency and idempotency', () => {
       firstResponseDueAt: '2026-09-12T15:00:00Z',
       actorRef: 'router-1',
     });
-    await app.query('COMMIT');
+    await commitFixture(opened.thread.threadId, opened.workItem.workItemId);
 
-    const context = { transcriptRef: 'transcript:db-thread-race', timerState: [] };
+    const context = { transcriptRef: key('transcript:db-thread-race'), timerState: [] };
     await beginOn(app);
     const first = await takeAccountableThread(app, {
       thread: opened.thread,
@@ -288,13 +410,16 @@ describe('Thread database concurrency and idempotency', () => {
       actorRef: 'guide-1',
       occurredAt: '2026-09-12T16:00:00Z',
       disposition: 'answered',
-      evidenceRef: 'audit:db-race',
+      evidenceRef: key('audit:db-race'),
     });
     await app.query('COMMIT');
-    const state = await owner.query(`SELECT t.status AS thread_status, w.status AS work_status
+    const state = await owner.query(
+      `SELECT t.status AS thread_status, w.status AS work_status
       FROM comms.thread t JOIN events.work_item w
         ON w.tenant_id=t.tenant_id AND w.work_item_id=t.work_item_ref
-      WHERE t.thread_id='db-thread-race'`);
+      WHERE t.tenant_id=$1 AND t.thread_id=$2`,
+      [tenant, key('db-thread-race')],
+    );
     expect(state.rows[0]).toMatchObject({ thread_status: 'resolved', work_status: 'resolved' });
   });
 
@@ -302,9 +427,9 @@ describe('Thread database concurrency and idempotency', () => {
     await begin();
     const opened = await openAccountableThread(app, {
       tenantId: 'northwind-synthetic',
-      threadId: 'db-thread-restart',
+      threadId: key('db-thread-restart'),
       personRef: 'person-1',
-      workItemId: 'db-work-restart',
+      workItemId: key('db-work-restart'),
       ownerRef: 'guide-1',
       poolId: null,
       serviceTier: 'concierge',
@@ -344,54 +469,63 @@ describe('Thread database concurrency and idempotency', () => {
     });
     const input = {
       tenantId: 'northwind-synthetic',
-      idempotencyKey: 'holding-db-restart',
+      idempotencyKey: key('holding-db-restart'),
       events,
       createdAt: '2026-09-12T14:05:00Z',
     };
     await appendHoldingTaskEventsOnce(app, input);
-    await app.query('COMMIT');
+    await commitFixture(opened.thread.threadId, opened.workItem.workItemId, input.idempotencyKey);
 
     const restarted = new Client({
       host,
       port,
-      database: 'practicehub',
+      database,
       user: 'practicehub_app',
       password: 'practicehub_app_synthetic_local',
     });
     await restarted.connect();
-    await beginOn(restarted);
-    await expect(appendHoldingTaskEventsOnce(restarted, input)).resolves.toBe('duplicate');
-    const changed = holdingReplyEvents({
-      workItemId: opened.workItem.workItemId,
-      baseSeq: awaitingReply.lastEventSeq,
-      occurredAt: '2026-09-12T14:05:00Z',
-      actorRef: 'guide-1',
-      resolutionDueAt: '2026-09-12T20:00:00Z',
-    });
-    await expect(
-      appendHoldingTaskEventsOnce(restarted, { ...input, events: changed }),
-    ).rejects.toThrow('changed intent');
-    const persisted = await restarted.query(`SELECT
-      (SELECT count(*)::int FROM comms.holding_task_effect WHERE idempotency_key='holding-db-restart') AS fence_count,
+    try {
+      await beginOn(restarted);
+      await expect(appendHoldingTaskEventsOnce(restarted, input)).resolves.toBe('duplicate');
+      const changed = holdingReplyEvents({
+        workItemId: opened.workItem.workItemId,
+        baseSeq: awaitingReply.lastEventSeq,
+        occurredAt: '2026-09-12T14:05:00Z',
+        actorRef: 'guide-1',
+        resolutionDueAt: '2026-09-12T20:00:00Z',
+      });
+      await expect(
+        appendHoldingTaskEventsOnce(restarted, { ...input, events: changed }),
+      ).rejects.toThrow('changed intent');
+      const persisted = await restarted.query(
+        `SELECT
+      (SELECT count(*)::int FROM comms.holding_task_effect WHERE tenant_id=$1 AND idempotency_key=$2) AS fence_count,
       (SELECT count(*)::int FROM events.work_item_event
-        WHERE work_item_id='db-work-restart'
+        WHERE tenant_id=$1 AND work_item_id=$3
           AND (event_type IN ('holding_reply','timer_paused')
             OR (event_type='timer_started' AND timer_type='resolution'))) AS event_count,
       (SELECT count(*)::int FROM events.sla_timer
-        WHERE work_item_id='db-work-restart' AND timer_type='resolution'
-          AND due_at='2026-09-12T18:00:00Z') AS timer_count`);
-    expect(persisted.rows[0]).toMatchObject({ fence_count: 1, event_count: 3, timer_count: 1 });
-    await restarted.query('ROLLBACK');
-    await restarted.end();
+        WHERE tenant_id=$1 AND work_item_id=$3 AND timer_type='resolution'
+          AND due_at='2026-09-12T18:00:00Z') AS timer_count`,
+        [tenant, key('holding-db-restart'), key('db-work-restart')],
+      );
+      expect(persisted.rows[0]).toMatchObject({ fence_count: 1, event_count: 3, timer_count: 1 });
+    } finally {
+      try {
+        await restarted.query('ROLLBACK');
+      } finally {
+        await restarted.end();
+      }
+    }
   });
 
   it('reassigns an owned escalated Thread with context and one owner', async () => {
     await begin();
     const opened = await openAccountableThread(app, {
       tenantId: 'northwind-synthetic',
-      threadId: 'db-thread-escalated',
+      threadId: key('db-thread-escalated'),
       personRef: 'person-1',
-      workItemId: 'db-work-escalated',
+      workItemId: key('db-work-escalated'),
       ownerRef: 'guide-1',
       poolId: null,
       serviceTier: 'concierge',
@@ -412,21 +546,26 @@ describe('Thread database concurrency and idempotency', () => {
         escalationTarget: 'supervisor-1',
       },
     ]);
-    await app.query(`UPDATE comms.thread SET escalated=true
-      WHERE tenant_id='northwind-synthetic' AND thread_id='db-thread-escalated'`);
+    await app.query(
+      `UPDATE comms.thread SET escalated=true
+      WHERE tenant_id=$1 AND thread_id=$2`,
+      [tenant, key('db-thread-escalated')],
+    );
     const reassigned = await takeAccountableThread(app, {
       thread: { ...opened.thread, escalated: true },
       toOwnerRef: 'guide-2',
       actorRef: 'supervisor-1',
       occurredAt: '2026-09-12T15:01:00Z',
-      contextPackage: { transcriptRef: 'transcript:db-thread-escalated', timerState: [] },
+      contextPackage: { transcriptRef: key('transcript:db-thread-escalated'), timerState: [] },
     });
-    await app.query('COMMIT');
-    const projection =
-      await owner.query(`SELECT t.owner_ref AS thread_owner, w.owner_ref AS work_owner,
+    await commitFixture(opened.thread.threadId, opened.workItem.workItemId);
+    const projection = await owner.query(
+      `SELECT t.owner_ref AS thread_owner, w.owner_ref AS work_owner,
       w.watchers FROM comms.thread t JOIN events.work_item w
         ON w.tenant_id=t.tenant_id AND w.work_item_id=t.work_item_ref
-      WHERE t.thread_id='db-thread-escalated'`);
+      WHERE t.tenant_id=$1 AND t.thread_id=$2`,
+      [tenant, key('db-thread-escalated')],
+    );
     expect(projection.rows[0]).toMatchObject({ thread_owner: 'guide-2', work_owner: 'guide-2' });
     expect(projection.rows[0]?.['watchers']).toContain('guide-1');
     expect(reassigned.ownerRef).toBe('guide-2');
@@ -436,9 +575,9 @@ describe('Thread database concurrency and idempotency', () => {
     await begin();
     const opened = await openAccountableThread(app, {
       tenantId: 'northwind-synthetic',
-      threadId: 'db-thread-rollback',
+      threadId: key('db-thread-rollback'),
       personRef: 'person-1',
-      workItemId: 'db-work-rollback',
+      workItemId: key('db-work-rollback'),
       ownerRef: 'guide-1',
       poolId: null,
       serviceTier: 'concierge',
@@ -448,12 +587,12 @@ describe('Thread database concurrency and idempotency', () => {
       firstResponseDueAt: '2026-09-12T15:00:00Z',
       actorRef: 'router-1',
     });
-    await app.query('COMMIT');
+    await commitFixture(opened.thread.threadId, opened.workItem.workItemId);
 
     await beginOn(app);
     await expect(
       resolveAccountableThread(app, {
-        thread: { ...opened.thread, threadId: 'db-thread-missing' },
+        thread: { ...opened.thread, threadId: key('db-thread-missing') },
         actorRef: 'guide-1',
         occurredAt: '2026-09-12T16:00:00Z',
         disposition: 'answered',
@@ -462,7 +601,8 @@ describe('Thread database concurrency and idempotency', () => {
     ).rejects.toThrow('roll back the WorkItem resolution');
     await app.query('ROLLBACK');
     const state = await owner.query(
-      `SELECT status FROM events.work_item WHERE work_item_id='db-work-rollback'`,
+      `SELECT status FROM events.work_item WHERE tenant_id=$1 AND work_item_id=$2`,
+      [tenant, key('db-work-rollback')],
     );
     expect(state.rows[0]?.['status']).toBe('open');
   });
