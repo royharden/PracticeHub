@@ -54,7 +54,10 @@ interface Corpus {
 
 // Read the frozen producer input, rather than reproducing its scenarios inline.
 const corpus = JSON.parse(
-  readFileSync(new URL('../fixtures/activation-console-scenarios-v1.json', import.meta.url), 'utf8'),
+  readFileSync(
+    new URL('../fixtures/activation-console-scenarios-v1.json', import.meta.url),
+    'utf8',
+  ),
 ) as Corpus;
 
 // Unsupported portions are explicit integration gaps, never passing behavior claims.
@@ -98,14 +101,19 @@ interface Harness {
 }
 
 // Same import-free, in-memory renderer compilation as the frozen view tests.
-const renderer = readFileSync(new URL('../src/activation-console/index.ts', import.meta.url), 'utf8');
+const renderer = readFileSync(
+  new URL('../src/activation-console/index.ts', import.meta.url),
+  'utf8',
+);
 const browserModule = ts.transpileModule(renderer, {
   compilerOptions: { target: ts.ScriptTarget.ES2024, module: ts.ModuleKind.ESNext },
 }).outputText;
 
 async function mount(page: Page, scenario: CorpusScenario): Promise<void> {
   await page.route('**/*', (route) => route.abort());
-  await page.setContent('<!doctype html><html lang="en"><title>Corpus consumer</title><main id="host"></main></html>');
+  await page.setContent(
+    '<!doctype html><html lang="en"><title>Corpus consumer</title><main id="host"></main></html>',
+  );
   await page.addScriptTag({
     type: 'module',
     content: `${browserModule}\nglobalThis.api = { mountActivationConsole };`,
@@ -119,8 +127,12 @@ async function mount(page: Page, scenario: CorpusScenario): Promise<void> {
       const harness = globalThis as unknown as Harness;
       harness.calls = [];
       harness.refreshes = [];
-      const responseGate = new Promise<void>((resolve) => { harness.settleResponse = resolve; });
-      const refreshGate = new Promise<void>((resolve) => { harness.settleRefresh = resolve; });
+      const responseGate = new Promise<void>((resolve) => {
+        harness.settleResponse = resolve;
+      });
+      const refreshGate = new Promise<void>((resolve) => {
+        harness.settleRefresh = resolve;
+      });
       const port: ActivationConsolePortV1 = {
         requestTransition: async (request) => {
           harness.calls.push(structuredClone(request));
@@ -153,8 +165,11 @@ test('corpus index accounts for twelve unique IDs and explicitly exposes unsuppo
   const ids = corpus.scenarios.map((scenario) => scenario.id);
   expect(new Set(ids).size).toBe(12);
   expect(ids.toSorted()).toEqual(Object.keys(coverage).toSorted());
-  expect(corpus.scenarios.filter((s) => coverage[s.id as ScenarioId].status === 'unsupported').map((s) => s.id))
-    .toEqual(['ACSC-006']);
+  expect(
+    corpus.scenarios
+      .filter((s) => coverage[s.id as ScenarioId].status === 'unsupported')
+      .map((s) => s.id),
+  ).toEqual(['ACSC-006']);
   // This is coverage metadata, not an ACSC-006 behavior test or a skipped success.
   for (const entry of Object.values(coverage)) {
     if (entry.status !== 'asserted') expect(entry.gap.length).toBeGreaterThan(0);
@@ -167,21 +182,31 @@ for (const scenario of corpus.scenarios) {
   if (mapping.status === 'unsupported') continue; // Reported as NOT_RUN, not passed, in coverage/handoff.
 
   test(`${scenario.id} ${scenario.title} [${mapping.status}]`, async ({ page }, testInfo) => {
-    testInfo.annotations.push({ type: 'corpus-coverage', description: `${mapping.status}: ${mapping.gap}` });
+    testInfo.annotations.push({
+      type: 'corpus-coverage',
+      description: `${mapping.status}: ${mapping.gap}`,
+    });
     const requests: string[] = [];
     const dialogs: string[] = [];
     const errors: string[] = [];
     page.on('request', (request) => requests.push(request.url()));
     page.on('pageerror', (error) => errors.push(error.message));
-    page.on('dialog', (dialog) => { dialogs.push(dialog.message()); });
+    page.on('dialog', (dialog) => {
+      dialogs.push(dialog.message());
+    });
     await mount(page, scenario);
     const current = page.locator('[data-current-state]');
     const firstModule = scenario.initialSnapshot.modules[0];
     if (firstModule === undefined) throw new Error('Corpus scenario lacks module.');
     await expect(current).toHaveText(firstModule.currentState);
-    await expect(page.getByText(`Tenant: ${corpus.tenantBinding.boundTenantId}`, { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(`Tenant: ${corpus.tenantBinding.boundTenantId}`, { exact: true }),
+    ).toBeVisible();
 
-    for (const value of [...(scenario.expected.requiredEvidence ?? []), ...(scenario.expected.requiredApprovals ?? [])]) {
+    for (const value of [
+      ...(scenario.expected.requiredEvidence ?? []),
+      ...(scenario.expected.requiredApprovals ?? []),
+    ]) {
       await expect(page.getByText(value, { exact: true })).toBeVisible();
     }
     const button = page.getByRole('button', { name: 'Request transition', exact: true });
@@ -209,20 +234,32 @@ for (const scenario of corpus.scenarios) {
       if (scenario.response !== undefined) {
         await page.evaluate(() => (globalThis as unknown as Harness).settleResponse());
         if (scenario.response.status === 'accepted') {
-          await expect(page.getByRole('status')).toContainText('Refreshing the authoritative snapshot');
-          await expect(current).toHaveText(scenario.expected.beforeRefreshState ?? firstModule.currentState);
-          expect(await page.evaluate(() => (globalThis as unknown as Harness).refreshes))
-            .toEqual([corpus.tenantBinding.boundTenantId]);
+          await expect(page.getByRole('status')).toContainText(
+            'Refreshing the authoritative snapshot',
+          );
+          await expect(current).toHaveText(
+            scenario.expected.beforeRefreshState ?? firstModule.currentState,
+          );
+          expect(await page.evaluate(() => (globalThis as unknown as Harness).refreshes)).toEqual([
+            corpus.tenantBinding.boundTenantId,
+          ]);
           await page.evaluate(() => (globalThis as unknown as Harness).settleRefresh());
-          if (scenario.refresh?.outcome === 'resolved' && scenario.refresh.snapshot?.tenantId === corpus.tenantBinding.boundTenantId) {
+          if (
+            scenario.refresh?.outcome === 'resolved' &&
+            scenario.refresh.snapshot?.tenantId === corpus.tenantBinding.boundTenantId
+          ) {
             await expect(page.getByRole('status')).toContainText('refreshed snapshot is displayed');
           } else {
             await expect(page.getByRole('alert')).toContainText('snapshot refresh failed');
             await expect(button).toBeDisabled();
           }
         } else {
-          await expect(page.getByRole('status')).toContainText(`Request ${scenario.response.status}.`);
-          expect(await page.evaluate(() => (globalThis as unknown as Harness).refreshes)).toEqual([]);
+          await expect(page.getByRole('status')).toContainText(
+            `Request ${scenario.response.status}.`,
+          );
+          expect(await page.evaluate(() => (globalThis as unknown as Harness).refreshes)).toEqual(
+            [],
+          );
           if (scenario.response.status === 'pending') await expect(button).toBeDisabled();
         }
       }
@@ -257,7 +294,9 @@ for (const scenario of corpus.scenarios) {
       for (const foreign of scenario.refresh?.snapshot?.modules ?? []) {
         await expect(page.getByText(foreign.moduleId, { exact: true })).toHaveCount(0);
       }
-      expect(await page.locator('#host').textContent()).not.toContain(scenario.refresh?.snapshot?.tenantId);
+      expect(await page.locator('#host').textContent()).not.toContain(
+        scenario.refresh?.snapshot?.tenantId,
+      );
     }
     for (const value of scenario.expected.textContentIncludes ?? []) {
       await expect(page.getByText(value, { exact: true })).toBeVisible();
@@ -266,10 +305,18 @@ for (const scenario of corpus.scenarios) {
       // Current DTO has IDs only. Assert identity preservation, not unsupported labels.
       await expect(page.locator('tbody th')).toHaveText(firstModule.moduleId);
       expect(scenario.expected.markupInterpreted).toBe(false);
-      await expect(page.locator('#host img, #host script')).toHaveCount(scenario.expected.executableNodesCreated ?? 0);
-      const attributes = await page.locator('#host *').evaluateAll((nodes) =>
-        nodes.flatMap((node) => [...node.attributes].filter((attribute) => /^on/iu.test(attribute.name)).map((attribute) => attribute.name)),
+      await expect(page.locator('#host img, #host script')).toHaveCount(
+        scenario.expected.executableNodesCreated ?? 0,
       );
+      const attributes = await page
+        .locator('#host *')
+        .evaluateAll((nodes) =>
+          nodes.flatMap((node) =>
+            [...node.attributes]
+              .filter((attribute) => /^on/iu.test(attribute.name))
+              .map((attribute) => attribute.name),
+          ),
+        );
       expect(attributes).toHaveLength(scenario.expected.eventHandlersInstalled ?? 0);
     }
     expect(requests).toEqual([]);
