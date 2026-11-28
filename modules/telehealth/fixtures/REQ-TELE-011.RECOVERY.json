@@ -1,0 +1,12 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-011",
+  "class": "RECOVERY",
+  "cases": [
+    {
+      "name": "refused consent holds, then a current-state ledger receipt permits start permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "consent-mismatch-block",
+      "recover": true
+    }
+  ]
+}

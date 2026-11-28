@@ -1,0 +1,15 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-006",
+  "class": "BOUNDARY",
+  "cases": [
+    {
+      "name": "recording/consent consumers receive visit-start FL, never the NV booking state",
+      "op": "confirm-start",
+      "bookingState": "NV",
+      "startState": "FL",
+      "expectVisitState": "ready",
+      "expectOutcome": "permitted"
+    }
+  ]
+}

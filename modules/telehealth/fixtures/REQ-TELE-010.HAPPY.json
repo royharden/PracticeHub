@@ -1,0 +1,14 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-010",
+  "class": "HAPPY",
+  "cases": [
+    {
+      "name": "NV start decision is permitted only with synthetic approved-interpretation evidence permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "confirm-start",
+      "startState": "NV",
+      "expectVisitState": "ready",
+      "expectOutcome": "permitted"
+    }
+  ]
+}

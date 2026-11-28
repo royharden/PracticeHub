@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-007",
+  "class": "BOUNDARY",
+  "cases": [
+    {
+      "name": "equal-time corroboration conflict deterministically blocks start",
+      "op": "corroboration-conflict",
+      "expectOutcome": "blocked-location-conflict",
+      "expectReasons": ["equal-time-location-conflict"]
+    }
+  ]
+}

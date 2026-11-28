@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-005",
+  "class": "BOUNDARY",
+  "cases": [
+    {
+      "name": "check-in refuses a non-opaque identity ref and stays planned",
+      "op": "check-in",
+      "identityRef": "Verified By Staff",
+      "expectError": "EVIDENCE_REJECTED"
+    }
+  ]
+}

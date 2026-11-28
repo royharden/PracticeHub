@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-009",
+  "class": "BOUNDARY",
+  "cases": [
+    {
+      "name": "media ending never completes; disposition-required is the WP-048 seam",
+      "op": "require-disposition",
+      "mediaEvent": "ended",
+      "expectVisitState": "disposition-required"
+    }
+  ]
+}

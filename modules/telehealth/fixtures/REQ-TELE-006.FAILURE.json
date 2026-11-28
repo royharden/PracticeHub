@@ -1,0 +1,12 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-006",
+  "class": "FAILURE",
+  "cases": [
+    {
+      "name": "no visit-start confirmation means no formal start and no media",
+      "op": "no-confirmation-block",
+      "expectError": "INVALID_TRANSITION"
+    }
+  ]
+}

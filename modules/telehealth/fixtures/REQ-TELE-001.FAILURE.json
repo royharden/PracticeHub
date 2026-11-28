@@ -1,0 +1,20 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-001",
+  "class": "FAILURE",
+  "cases": [
+    {
+      "name": "home/billing/phone/IP-only sources hard-block with no media effect",
+      "op": "home-proxy-block",
+      "expectOutcome": "blocked-location-unknown",
+      "expectMediaEffects": 0
+    },
+    {
+      "name": "IL patient state hard-blocks the NV provider with no media effect",
+      "op": "license-mismatch-block",
+      "startState": "IL",
+      "expectOutcome": "blocked-license-missing",
+      "expectMediaEffects": 0
+    }
+  ]
+}

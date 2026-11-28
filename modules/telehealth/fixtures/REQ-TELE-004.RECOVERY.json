@@ -1,0 +1,15 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-004",
+  "class": "RECOVERY",
+  "cases": [
+    {
+      "name": "no-booking plan then fresh visit-start confirmation starts video permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "start-video",
+      "bookingState": null,
+      "startState": "NV",
+      "expectVisitState": "in-progress-video",
+      "expectMediaEffects": 1
+    }
+  ]
+}

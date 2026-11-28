@@ -1,0 +1,15 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-006",
+  "class": "HAPPY",
+  "cases": [
+    {
+      "name": "visit-start NV confirmation binds current state for downstream recording rules permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "confirm-start",
+      "bookingState": "NV",
+      "startState": "NV",
+      "expectVisitState": "ready",
+      "expectOutcome": "permitted"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-008",
+  "class": "RECOVERY",
+  "cases": [
+    {
+      "name": "out-of-state block routes to licensed-provider/in-person alternatives; appointment stays booked until WP-040 replacement",
+      "op": "license-mismatch-block",
+      "startState": "IL",
+      "route": true,
+      "expectVisitState": "blocked",
+      "expectAppointmentStatus": "booked"
+    }
+  ]
+}

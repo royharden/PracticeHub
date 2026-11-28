@@ -1,0 +1,14 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-011",
+  "class": "HAPPY",
+  "cases": [
+    {
+      "name": "current NV consent is bound to the visit-start decision permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "confirm-start",
+      "startState": "NV",
+      "expectVisitState": "ready",
+      "expectOutcome": "permitted"
+    }
+  ]
+}

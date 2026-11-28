@@ -270,6 +270,11 @@
       "path": "modules/comms/migrations/0078-thread-v2.sql",
       "sha256": "cb21a1b65109e085d7a2092b86798cf40c294622353108b027a1f287e72ca11f",
       "bytes": 10903
+    },
+    {
+      "path": "modules/telehealth/migrations/0079-telehealth.sql",
+      "sha256": "0dceddc7d453642f0d0bbf97a515d499c2414f743276cb51b75f93b0984b1fcd",
+      "bytes": 25764
     }
   ]
 }

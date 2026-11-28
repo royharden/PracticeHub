@@ -1,0 +1,14 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-008",
+  "class": "BOUNDARY",
+  "cases": [
+    {
+      "name": "unknown visit-start location holds care with no media",
+      "op": "confirm-start",
+      "startState": null,
+      "expectVisitState": "held-location",
+      "expectOutcome": "blocked-location-unknown"
+    }
+  ]
+}

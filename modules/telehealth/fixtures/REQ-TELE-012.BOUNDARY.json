@@ -1,0 +1,27 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-012",
+  "class": "BOUNDARY",
+  "cases": [
+    {
+      "name": "gated emergency command denied at scaffolded; ungated invoke still runs",
+      "op": "gated-emergency-denied",
+      "capabilityState": "scaffolded"
+    },
+    {
+      "name": "gated emergency command denied when disabled; ungated invoke still runs",
+      "op": "gated-emergency-denied",
+      "capabilityState": "disabled"
+    },
+    {
+      "name": "gated emergency command denied with no grant; ungated invoke still runs",
+      "op": "gated-emergency-denied",
+      "capabilityState": null
+    },
+    {
+      "name": "gated reconcile command denied at disabled; ungated reconcile still runs",
+      "op": "gated-reconcile-denied",
+      "capabilityState": "disabled"
+    }
+  ]
+}

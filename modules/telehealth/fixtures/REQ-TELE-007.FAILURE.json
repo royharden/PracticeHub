@@ -1,0 +1,17 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-007",
+  "class": "FAILURE",
+  "cases": [
+    {
+      "name": "no confirmation means no clinical start or stale booking fallback",
+      "op": "no-confirmation-block",
+      "expectError": "INVALID_TRANSITION"
+    },
+    {
+      "name": "home/billing/phone/IP-only evidence cannot establish presence",
+      "op": "home-proxy-block",
+      "expectOutcome": "blocked-location-unknown"
+    }
+  ]
+}

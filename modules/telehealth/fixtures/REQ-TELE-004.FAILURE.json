@@ -1,0 +1,14 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-004",
+  "class": "FAILURE",
+  "cases": [
+    {
+      "name": "stale booking fact cannot satisfy the visit-start gate; start is hard-blocked",
+      "op": "no-confirmation-block",
+      "bookingState": "NV",
+      "expectError": "INVALID_TRANSITION",
+      "expectMediaEffects": 0
+    }
+  ]
+}

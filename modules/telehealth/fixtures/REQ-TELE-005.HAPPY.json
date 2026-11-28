@@ -1,0 +1,15 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-005",
+  "class": "HAPPY",
+  "cases": [
+    {
+      "name": "waiting-room check-in then NV visit-start video start permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "start-video",
+      "checkIn": true,
+      "startState": "NV",
+      "expectVisitState": "in-progress-video",
+      "expectMediaEffects": 1
+    }
+  ]
+}

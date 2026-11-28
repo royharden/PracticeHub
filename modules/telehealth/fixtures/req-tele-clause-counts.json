@@ -1,0 +1,19 @@
+{
+  "synthetic": true,
+  "note": "Acceptance-criterion (ac) and exception (ex) clause counts per REQ-TELE requirement. Counts only, no requirement text. The private canonical requirements document is not part of this repository; acceptance-dispositions.test.ts compares these counts with it whenever a checkout has it.",
+  "counts": {
+    "REQ-TELE-001": { "ac": 12, "ex": 6 },
+    "REQ-TELE-002": { "ac": 3, "ex": 2 },
+    "REQ-TELE-003": { "ac": 4, "ex": 2 },
+    "REQ-TELE-004": { "ac": 4, "ex": 2 },
+    "REQ-TELE-005": { "ac": 4, "ex": 1 },
+    "REQ-TELE-006": { "ac": 3, "ex": 2 },
+    "REQ-TELE-007": { "ac": 8, "ex": 5 },
+    "REQ-TELE-008": { "ac": 4, "ex": 1 },
+    "REQ-TELE-009": { "ac": 4, "ex": 1 },
+    "REQ-TELE-010": { "ac": 4, "ex": 3 },
+    "REQ-TELE-011": { "ac": 4, "ex": 3 },
+    "REQ-TELE-012": { "ac": 4, "ex": 3 },
+    "REQ-TELE-013": { "ac": 4, "ex": 3 }
+  }
+}

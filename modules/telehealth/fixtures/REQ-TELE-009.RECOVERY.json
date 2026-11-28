@@ -1,0 +1,14 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-009",
+  "class": "RECOVERY",
+  "cases": [
+    {
+      "name": "require-disposition then clinician completion; never silent complete from media-ended",
+      "op": "require-disposition",
+      "mediaEvent": "ended",
+      "complete": true,
+      "expectError": "DISPOSITION_REQUIRED"
+    }
+  ]
+}

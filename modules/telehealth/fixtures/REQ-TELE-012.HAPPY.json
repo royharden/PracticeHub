@@ -1,0 +1,14 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-012",
+  "class": "HAPPY",
+  "cases": [
+    {
+      "name": "NV provider in NV is a permitted standard-care start permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "confirm-start",
+      "startState": "NV",
+      "expectVisitState": "ready",
+      "expectOutcome": "permitted"
+    }
+  ]
+}

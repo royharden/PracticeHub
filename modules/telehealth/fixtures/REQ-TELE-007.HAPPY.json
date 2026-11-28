@@ -1,0 +1,15 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-007",
+  "class": "HAPPY",
+  "cases": [
+    {
+      "name": "traveling member is judged in actual FL visit-start state permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "start-video",
+      "bookingState": "NV",
+      "startState": "FL",
+      "expectVisitState": "in-progress-video",
+      "expectMediaEffects": 1
+    }
+  ]
+}

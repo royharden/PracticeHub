@@ -1,0 +1,17 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-003",
+  "class": "FAILURE",
+  "cases": [
+    {
+      "name": "move to unlicensed IL pauses and denies resume with no new media effect",
+      "op": "movement-pause",
+      "moveState": "IL",
+      "resume": false,
+      "expectOutcome": "blocked-license-missing",
+      "expectError": "DECISION_NOT_PERMITTED",
+      "expectVisitState": "paused-location-change",
+      "expectMediaEffects": 1
+    }
+  ]
+}

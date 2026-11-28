@@ -1,0 +1,12 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-011",
+  "class": "FAILURE",
+  "cases": [
+    {
+      "name": "refused consent blocks start with no media effect",
+      "op": "consent-mismatch-block",
+      "expectVisitState": "held-consent"
+    }
+  ]
+}

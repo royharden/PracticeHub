@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-003",
+  "class": "RECOVERY",
+  "cases": [
+    {
+      "name": "unlicensed mid-visit move hands off and closes interrupted, never completed",
+      "op": "close-interrupted",
+      "via": "movement",
+      "expectVisitState": "interrupted"
+    }
+  ]
+}

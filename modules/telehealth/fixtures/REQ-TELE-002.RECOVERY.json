@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-002",
+  "class": "RECOVERY",
+  "cases": [
+    {
+      "name": "phone fallback then rejoin-video is a new generation on the same visit, never a silent complete",
+      "op": "rejoin-video",
+      "expectVisitState": "in-progress-video",
+      "expectMediaGeneration": 2
+    }
+  ]
+}

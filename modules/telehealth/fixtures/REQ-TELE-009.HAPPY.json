@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-009",
+  "class": "HAPPY",
+  "cases": [
+    {
+      "name": "live video visit carries modality generation for later encounter refs permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "start-video",
+      "expectVisitState": "in-progress-video",
+      "expectMediaGeneration": 1
+    }
+  ]
+}

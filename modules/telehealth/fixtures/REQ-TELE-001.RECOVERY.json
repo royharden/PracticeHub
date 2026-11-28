@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-001",
+  "class": "RECOVERY",
+  "cases": [
+    {
+      "name": "blocked IL start routes through ungated emergency then close-interrupted, never silent complete",
+      "op": "close-interrupted",
+      "via": "emergency",
+      "expectVisitState": "interrupted"
+    }
+  ]
+}

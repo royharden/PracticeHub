@@ -1,0 +1,16 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-005",
+  "class": "FAILURE",
+  "cases": [
+    {
+      "name": "unlicensed IL start after check-in is held and video is denied",
+      "op": "start-video-denied",
+      "checkIn": true,
+      "denyReason": "held",
+      "startState": "IL",
+      "expectVisitState": "held-licensure",
+      "expectError": "INVALID_TRANSITION"
+    }
+  ]
+}

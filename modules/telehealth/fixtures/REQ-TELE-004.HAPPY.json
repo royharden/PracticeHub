@@ -1,0 +1,16 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-004",
+  "class": "HAPPY",
+  "cases": [
+    {
+      "name": "WP-048 seam: booking-time fact records a booking decision that cannot start care and does not mutate the appointment",
+      "op": "plan-booking",
+      "bookingState": "NV",
+      "expectVisitState": "planned",
+      "expectError": "INVALID_TRANSITION",
+      "expectMediaEffects": 0,
+      "expectAppointmentStatus": "booked"
+    }
+  ]
+}

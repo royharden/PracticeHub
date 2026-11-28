@@ -1,0 +1,14 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-010",
+  "class": "RECOVERY",
+  "cases": [
+    {
+      "name": "evidence-correction-only override reruns the gate and may permit IL permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "evidence-correction-only",
+      "applyCorrection": true,
+      "expectVisitState": "ready",
+      "expectOutcome": "permitted"
+    }
+  ]
+}

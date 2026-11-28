@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-008",
+  "class": "HAPPY",
+  "cases": [
+    {
+      "name": "pre-start NV fact linked then gated video start permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "start-video",
+      "startState": "NV",
+      "expectVisitState": "in-progress-video"
+    }
+  ]
+}

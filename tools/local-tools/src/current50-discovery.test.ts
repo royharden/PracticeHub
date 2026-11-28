@@ -100,7 +100,8 @@ describe('additive current50 discovery proposal - offline only', () => {
       'modules/documents/migrations/0075-documents-esign-request-id.sql',
     );
     expect(snapshot[53]?.path).toBe('modules/comms/migrations/0078-thread-v2.sql');
-    expect(snapshot).toHaveLength(54);
+    expect(snapshot[54]?.path).toBe('modules/telehealth/migrations/0079-telehealth.sql');
+    expect(snapshot).toHaveLength(55);
   });
 
   it('appends both scheduling forward files byte-for-byte and seeds after tenancy', () => {

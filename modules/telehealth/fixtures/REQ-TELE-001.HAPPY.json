@@ -1,0 +1,16 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-001",
+  "class": "HAPPY",
+  "cases": [
+    {
+      "name": "NV booking plus visit-start video start permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "start-video",
+      "bookingState": "NV",
+      "startState": "NV",
+      "expectVisitState": "in-progress-video",
+      "expectMediaEffects": 1,
+      "expectMediaGeneration": 1
+    }
+  ]
+}

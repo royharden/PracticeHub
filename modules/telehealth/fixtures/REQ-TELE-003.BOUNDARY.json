@@ -1,0 +1,17 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-003",
+  "class": "BOUNDARY",
+  "cases": [
+    {
+      "name": "reported location change records an interruption instant before any resume",
+      "op": "movement-pause",
+      "moveState": "FL",
+      "resume": false,
+      "expectOutcome": "permitted",
+      "expectVisitState": "paused-location-change",
+      "expectInterruption": true,
+      "expectMediaEffects": 1
+    }
+  ]
+}

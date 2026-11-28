@@ -1,0 +1,15 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-007",
+  "class": "RECOVERY",
+  "cases": [
+    {
+      "name": "mid-visit pause then resume-after-location on still-permitted FL permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "movement-pause",
+      "moveState": "FL",
+      "resume": true,
+      "expectVisitState": "in-progress-video",
+      "expectInterruption": true
+    }
+  ]
+}

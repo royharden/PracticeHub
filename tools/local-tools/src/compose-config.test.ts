@@ -27,6 +27,11 @@ import {
   verifyResolvedLaneConfiguration,
   type LaneConfiguration,
 } from './compose-config.js';
+import {
+  hostRealFileAliasKind,
+  permittedRealFileAliasKinds,
+  realFileAlias,
+} from './real-file-alias.test-support.js';
 it('rejects a real junction ancestor without trusting its regular target file', () => {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ph-compose-link-')));
   try {
@@ -271,6 +276,7 @@ function fixture() {
     '028-migration',
     '029-breach-case',
     '031-scheduling',
+    '032-telehealth',
   ];
   for (const name of seedNames)
     writeFileSync(join(root, `infra/postgres/seed/${name}-seed.sql`), `SELECT '${name}';`);
@@ -757,8 +763,8 @@ it('admits expanded JSON with no indirect inputs', async () => {
   const f = fixture();
   expect(() => verifyResolvedLaneConfiguration(f.lane, f.configText)).not.toThrow();
   await createLocalCli(f.transport, undefined, undefined, f.options).main(['seed']);
-  // One migration, init 002 and the 28 seeds in localSeedPaths.
-  expect(f.execute).toHaveBeenCalledTimes(30);
+  // One migration, init 002 and the 29 seeds in localSeedPaths.
+  expect(f.execute).toHaveBeenCalledTimes(31);
 });
 it.each([
   String.raw`SELECT 1; \connect foreign`,
@@ -786,7 +792,7 @@ it.each([
 it('preserves seed SET/transaction, quoted backslashes, dollar bodies and comments', async () => {
   const f = fixture();
   // The last seed in localSeedPaths, so its SQL is the final execute call.
-  const path = 'infra/postgres/seed/031-scheduling-seed.sql';
+  const path = 'infra/postgres/seed/032-telehealth-seed.sql';
   const sql = String.raw`SET standard_conforming_strings=on; BEGIN; SELECT '\connect', E'\\i', 1::int; DO $body$ BEGIN RAISE NOTICE '\!'; END $body$; /* \connect */ -- \i
 COMMIT;`;
   writeFileSync(join(f.root, path), sql);
@@ -899,7 +905,15 @@ it('admits canonical regular files and refuses missing, directory, relative and 
     expect(() => readLaneSource(f.lane, invalid)).toThrow(/relative/);
 });
 
-it('refuses an actual file symlink while preserving its regular target and foreign sentinel', () => {
+// A REAL link the product must refuse. On CI (Linux) and on any host with the
+// file-symlink privilege this is a real file symlink; on CI an EPERM rethrows,
+// so CI never passes without it. Off CI, on a Windows account without that
+// privilege, it is a real junction to the target's folder: still a real link
+// that the product refuses, not a skip, but one that only the realpath clause
+// catches. Leaf-symlink refusal on such a host is proven per clause in
+// pinned-file-guard.test.ts.
+const hostLinkKind = hostRealFileAliasKind();
+it(`refuses a real link to a pinned file, on this host a ${hostLinkKind} (file symlink; ancestor junction where the host lacks the privilege), while preserving its regular target and foreign sentinel`, () => {
   const f = fixture();
   const target = join(f.root, 'actual.json');
   const link = join(f.root, 'linked.json');
@@ -907,14 +921,16 @@ it('refuses an actual file symlink while preserving its regular target and forei
   writeFileSync(target, '{}');
   writeFileSync(sentinel, 'foreign-owned');
   expect(readPinnedFile({ path: target, sha256: digest('{}') }).toString()).toBe('{}');
-  // A host without file-symlink privileges must report a failed control, not skip it.
-  symlinkSync(target, link, 'file');
+  const alias = realFileAlias(target, link);
   try {
-    expect(() => readPinnedFile({ path: link, sha256: digest('{}') })).toThrow(/non-link/);
+    expect(alias.kind).toBe(hostLinkKind);
+    expect(permittedRealFileAliasKinds()).toContain(alias.kind);
+    expect(readFileSync(alias.path, 'utf8')).toBe('{}');
+    expect(() => readPinnedFile({ path: alias.path, sha256: digest('{}') })).toThrow(/non-link/);
     expect(readFileSync(target, 'utf8')).toBe('{}');
     expect(readFileSync(sentinel, 'utf8')).toBe('foreign-owned');
   } finally {
-    rmSync(link);
+    alias.remove();
   }
 });
 

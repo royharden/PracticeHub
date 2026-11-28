@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-012",
+  "class": "RECOVERY",
+  "cases": [
+    {
+      "name": "hard block then ungated emergency then close-interrupted, never silent complete",
+      "op": "close-interrupted",
+      "via": "emergency",
+      "expectVisitState": "interrupted"
+    }
+  ]
+}

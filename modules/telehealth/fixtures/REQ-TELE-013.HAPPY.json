@@ -1,0 +1,14 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-013",
+  "class": "HAPPY",
+  "cases": [
+    {
+      "name": "waiting-room check-in plus gated video start permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "start-video",
+      "checkIn": true,
+      "expectVisitState": "in-progress-video",
+      "expectMediaEffects": 1
+    }
+  ]
+}

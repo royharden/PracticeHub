@@ -1,0 +1,20 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-010",
+  "class": "BOUNDARY",
+  "cases": [
+    {
+      "name": "capability-lowered start command is denied while the visit stays ready with no media",
+      "op": "start-video-denied",
+      "denyReason": "capability-lowered",
+      "capabilityState": "scaffolded",
+      "expectMediaEffects": 0
+    },
+    {
+      "name": "newer location fact between decision and start is a stale-decision deny",
+      "op": "start-video-denied",
+      "denyReason": "stale",
+      "expectError": "DECISION_STALE"
+    }
+  ]
+}

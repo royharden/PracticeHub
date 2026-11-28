@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-002",
+  "class": "BOUNDARY",
+  "cases": [
+    {
+      "name": "identical start-video key replays without a second rail effect",
+      "op": "start-video",
+      "replay": true,
+      "expectMediaEffects": 1
+    }
+  ]
+}

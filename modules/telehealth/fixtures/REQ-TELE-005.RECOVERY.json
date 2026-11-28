@@ -1,0 +1,15 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-005",
+  "class": "RECOVERY",
+  "cases": [
+    {
+      "name": "unlicensed start is blocked then routed to licensed/in-person alternatives without booking mutation",
+      "op": "license-mismatch-block",
+      "startState": "IL",
+      "route": true,
+      "expectVisitState": "blocked",
+      "expectAppointmentStatus": "booked"
+    }
+  ]
+}

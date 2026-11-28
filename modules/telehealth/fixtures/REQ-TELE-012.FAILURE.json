@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-012",
+  "class": "FAILURE",
+  "cases": [
+    {
+      "name": "specific active-license mismatch (IL) is a standard-care hard block",
+      "op": "license-mismatch-block",
+      "startState": "IL",
+      "expectOutcome": "blocked-license-missing"
+    }
+  ]
+}

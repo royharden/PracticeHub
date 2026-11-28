@@ -1,0 +1,12 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-010",
+  "class": "FAILURE",
+  "cases": [
+    {
+      "name": "deem-licensed override is forbidden, audited, and cannot authorize care",
+      "op": "evidence-correction-only",
+      "applyCorrection": false
+    }
+  ]
+}

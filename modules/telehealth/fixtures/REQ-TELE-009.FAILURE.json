@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-009",
+  "class": "FAILURE",
+  "cases": [
+    {
+      "name": "completion without a clinician disposition receipt is refused",
+      "op": "require-disposition",
+      "mediaEvent": "ended",
+      "expectError": "DISPOSITION_REQUIRED"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-013",
+  "class": "BOUNDARY",
+  "cases": [
+    {
+      "name": "phone endpoint may be verified while clinical start remains held for location",
+      "op": "phone-without-location",
+      "expectVisitState": "held-location"
+    },
+    {
+      "name": "rail unavailable denies start, leaves visit ready, no landed effect",
+      "op": "start-video-denied",
+      "denyReason": "unavailable",
+      "expectError": "DECISION_NOT_PERMITTED"
+    }
+  ]
+}

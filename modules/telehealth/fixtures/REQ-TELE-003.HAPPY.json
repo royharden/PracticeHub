@@ -1,0 +1,16 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-003",
+  "class": "HAPPY",
+  "cases": [
+    {
+      "name": "mid-visit move to still-licensed FL pauses then resumes on continuation permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "movement-pause",
+      "moveState": "FL",
+      "resume": true,
+      "expectOutcome": "permitted",
+      "expectVisitState": "in-progress-video",
+      "expectMediaEffects": 1
+    }
+  ]
+}

@@ -38,6 +38,7 @@ importers:
 
   adapters/athena: {}
 
+
   adapters/cpaas-twilio:
     devDependencies:
       '@practicehub/vendor-sim-kit':
@@ -653,6 +654,37 @@ importers:
   modules/security-review-prep: {}
 
   modules/self-portability: {}
+
+  modules/telehealth:
+    dependencies:
+      '@practicehub/audit-evidence':
+        specifier: workspace:*
+        version: link:../audit-evidence
+      '@practicehub/events':
+        specifier: workspace:*
+        version: link:../events
+      '@practicehub/platform':
+        specifier: workspace:*
+        version: link:../../packages/platform
+      '@practicehub/platform-core':
+        specifier: workspace:*
+        version: link:../platform-core
+    devDependencies:
+      '@practicehub/testkit':
+        specifier: workspace:*
+        version: link:../../packages/testkit
+      '@practicehub/vendor-sim-kit':
+        specifier: workspace:*
+        version: link:../../sims/vendor-sim-kit
+      '@practicehub/vendor-simulator':
+        specifier: workspace:*
+        version: link:../../sims/vendor-simulator
+      '@types/pg':
+        specifier: 8.16.0
+        version: 8.16.0
+      pg:
+        specifier: 8.16.3
+        version: 8.16.3
 
   modules/tenant-isolation-proof: {}
 

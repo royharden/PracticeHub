@@ -1,0 +1,19 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-001",
+  "class": "BOUNDARY",
+  "cases": [
+    {
+      "name": "same-key start replay is idempotent; changed epoch is refused",
+      "op": "start-video",
+      "replay": true,
+      "expectVisitState": "in-progress-video",
+      "expectMediaEffects": 1
+    },
+    {
+      "name": "planning without a booking fact marks mandatory reconfirmation and cannot start",
+      "op": "plan-no-booking",
+      "expectReconfirmationRequired": true
+    }
+  ]
+}

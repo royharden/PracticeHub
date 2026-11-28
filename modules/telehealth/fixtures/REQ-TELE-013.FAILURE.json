@@ -1,0 +1,14 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-013",
+  "class": "FAILURE",
+  "cases": [
+    {
+      "name": "held location/licensure denies video with no media effect",
+      "op": "start-video-denied",
+      "denyReason": "held",
+      "startState": "IL",
+      "expectVisitState": "held-licensure"
+    }
+  ]
+}

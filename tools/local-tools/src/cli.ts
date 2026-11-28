@@ -68,6 +68,7 @@ export const localSeedPaths = [
   'infra/postgres/seed/028-migration-seed.sql',
   'infra/postgres/seed/029-breach-case-seed.sql',
   'infra/postgres/seed/031-scheduling-seed.sql',
+  'infra/postgres/seed/032-telehealth-seed.sql',
 ];
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');

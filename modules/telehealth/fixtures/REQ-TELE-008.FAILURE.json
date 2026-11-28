@@ -1,0 +1,13 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-008",
+  "class": "FAILURE",
+  "cases": [
+    {
+      "name": "out-of-state IL start is a standard-care hard block",
+      "op": "license-mismatch-block",
+      "startState": "IL",
+      "expectOutcome": "blocked-license-missing"
+    }
+  ]
+}

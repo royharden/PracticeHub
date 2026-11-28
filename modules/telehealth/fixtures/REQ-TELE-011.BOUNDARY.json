@@ -1,0 +1,15 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-011",
+  "class": "BOUNDARY",
+  "cases": [
+    {
+      "name": "FL visit-start revalidates consent against the actual state, not booking NV",
+      "op": "confirm-start",
+      "bookingState": "NV",
+      "startState": "FL",
+      "expectVisitState": "ready",
+      "expectOutcome": "permitted"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-002",
+  "class": "FAILURE",
+  "cases": [
+    {
+      "name": "held licensure denies video start with no media effect",
+      "op": "start-video-denied",
+      "denyReason": "held",
+      "startState": "IL",
+      "expectVisitState": "held-licensure",
+      "expectError": "INVALID_TRANSITION",
+      "expectMediaEffects": 0
+    }
+  ]
+}

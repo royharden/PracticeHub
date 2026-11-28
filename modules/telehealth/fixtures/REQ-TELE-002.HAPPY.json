@@ -1,0 +1,12 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-002",
+  "class": "HAPPY",
+  "cases": [
+    {
+      "name": "drop then verified phone fallback on the same visit permitted under synthetic approved-interpretation evidence (repair-2)",
+      "op": "fallback-phone",
+      "expectVisitState": "in-progress-phone"
+    }
+  ]
+}

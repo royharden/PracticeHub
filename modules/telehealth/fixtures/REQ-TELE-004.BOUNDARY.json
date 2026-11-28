@@ -1,0 +1,12 @@
+{
+  "synthetic": true,
+  "requirementId": "REQ-TELE-004",
+  "class": "BOUNDARY",
+  "cases": [
+    {
+      "name": "WP-048 seam: missing booking fact requires visit-start reconfirmation and holds clinical start",
+      "op": "plan-no-booking",
+      "expectReconfirmationRequired": true
+    }
+  ]
+}
