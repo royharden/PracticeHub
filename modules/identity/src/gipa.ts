@@ -168,7 +168,8 @@ export function assembleRecordsExport(request: {
     request.subjectPersonId,
     request.sendDate,
   );
-  if (authorization === undefined) {
+  // Inclusion provenance exists only when genetic content is actually included.
+  if (authorization === undefined || genetic.length === 0) {
     return {
       included: nonGenetic,
       excludedGenetic: genetic,
