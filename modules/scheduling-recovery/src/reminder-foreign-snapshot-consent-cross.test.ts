@@ -103,7 +103,10 @@ const foreignRows: readonly [string, ConsentStateSnapshot][] = [
     'another purpose',
     { ...own, purpose: 'treatment', scopeKey: 'communication|channel=sms|purpose=treatment' },
   ],
-  ['another channel', { ...own, channel: 'email', scopeKey: 'communication|channel=email|purpose=operations' }],
+  [
+    'another channel',
+    { ...own, channel: 'email', scopeKey: 'communication|channel=email|purpose=operations' },
+  ],
 ];
 
 describe('a consent row of the wrong scope carried in a reminder request', () => {
@@ -113,9 +116,12 @@ describe('a consent row of the wrong scope carried in a reminder request', () =>
     expect(result.outcome).toBe('suppressed');
   });
 
-  it.each(foreignRows)('the real canSend, bound straight through, refuses a row of %s', async (_label, row) => {
-    const { result, dispatched } = await run(realPassThrough, row);
-    expect(dispatched).toBe(0);
-    expect(result.outcome).toBe('suppressed');
-  });
+  it.each(foreignRows)(
+    'the real canSend, bound straight through, refuses a row of %s',
+    async (_label, row) => {
+      const { result, dispatched } = await run(realPassThrough, row);
+      expect(dispatched).toBe(0);
+      expect(result.outcome).toBe('suppressed');
+    },
+  );
 });
