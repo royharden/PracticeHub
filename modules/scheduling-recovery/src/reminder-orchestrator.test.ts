@@ -12,7 +12,7 @@ function state(currentState: ConsentStateSnapshot['currentState']): ConsentState
   return {
     tenantId: 'tenant-a',
     personRef: 'patient-1',
-    scopeKey: 'communication|sms|operations',
+    scopeKey: 'communication|channel=sms|purpose=operations',
     scopeType: 'communication',
     channel: 'sms',
     purpose: 'operations',
@@ -202,7 +202,7 @@ describe('consent-gated reminder orchestration', () => {
             state: {
               ...state('opted_in'),
               channel,
-              scopeKey: `communication|${channel}|operations`,
+              scopeKey: `communication|channel=${channel}|purpose=operations`,
             },
           },
         }),
@@ -662,7 +662,7 @@ describe('consent-gated reminder orchestration', () => {
       ...consentWithoutAffirmation,
       state: {
         ...state('opted_in'),
-        scopeKey: 'communication|sms|marketing',
+        scopeKey: 'communication|channel=sms|purpose=marketing',
         purpose: 'marketing',
       },
       purpose: 'marketing',
@@ -720,7 +720,7 @@ describe('consent-gated reminder orchestration', () => {
       ...base.consent,
       state: {
         ...state('pending'),
-        scopeKey: 'communication|sms|treatment',
+        scopeKey: 'communication|channel=sms|purpose=treatment',
         purpose: 'treatment',
       },
       purpose: 'treatment',

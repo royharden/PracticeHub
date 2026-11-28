@@ -133,7 +133,7 @@ function consentState(currentState: ConsentStateSnapshot['currentState']): Conse
   return {
     tenantId: 'fixture-tenant',
     personRef: 'fixture-patient',
-    scopeKey: 'communication|sms|operations',
+    scopeKey: 'communication|channel=sms|purpose=operations',
     scopeType: 'communication',
     channel: 'sms',
     purpose: 'operations',
@@ -260,7 +260,7 @@ function carrierStop(input: ReminderRequest, channel: 'sms' | 'email'): Reminder
       state: {
         ...consentState('opted_in'),
         channel,
-        scopeKey: `communication|${channel}|operations`,
+        scopeKey: `communication|channel=${channel}|purpose=operations`,
       },
     },
   });

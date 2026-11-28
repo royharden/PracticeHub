@@ -1,5 +1,6 @@
 import type { ConsentDecisionPortV1 } from './ports.js';
 import {
+  SchedulingRecoveryContractError,
   assertExactKeys,
   assertIso,
   assertSafeVersion,
@@ -101,6 +102,39 @@ function isValidConsentDecision(
   );
 }
 
+/**
+ * The canonical WP-018 key of a communication scope. Same format as
+ * `canonicalConsentScopeKey` in modules/consent; `consent-composition.test.ts` compares the two.
+ */
+export function communicationScopeKey(scope: {
+  readonly channel: string;
+  readonly purpose: string;
+}): string {
+  return `communication|channel=${scope.channel}|purpose=${scope.purpose}`;
+}
+
+/**
+ * A consent row carried in the request counts only when it is the row for this reminder's own
+ * tenant, person, channel and purpose. The real WP-018 `canSend` reads only the row's state and
+ * expiry, so an opted-in row of another tenant, person, channel or purpose would be allowed if
+ * this check were left to the port. A mismatch throws; `processReminder` turns that into a
+ * suppressed attempt with nothing dispatched.
+ */
+function assertConsentRowInScope(request: ReminderRequest): void {
+  const row = request.consent.state;
+  if (row === null) return;
+  if (
+    row.tenantId !== request.tenantId ||
+    row.personRef !== request.personRef ||
+    row.channel !== request.channel ||
+    row.purpose !== request.purpose ||
+    row.scopeType !== 'communication' ||
+    row.scopeKey !== communicationScopeKey(request)
+  ) {
+    throw new SchedulingRecoveryContractError('consent projection scope mismatch');
+  }
+}
+
 export type EligibilityResult =
   | { readonly kind: 'allowed'; readonly decision: ConsentDecision }
   | {
@@ -152,6 +186,7 @@ export async function evaluateReminderConsent(
   if (request.consent.urgency !== 'routine') {
     return { kind: 'refused', reason: 'ordinary-reminder-urgency' };
   }
+  assertConsentRowInScope(request);
   const decision = await port.canSend({
     ...request.consent,
     asOf: request.time.asOf,
