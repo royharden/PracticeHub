@@ -13,7 +13,7 @@ production deployment is involved.
 
 | Path | Contents |
 | --- | --- |
-| `modules/` | 61 domain modules, among them scheduling, encounters, documents, consent, identity, portal intake, labs, e-prescribing, RCM, payments ledger, comms, voice, migration and a set of simulated rehearsal suites |
+| `modules/` | 62 domain modules, among them scheduling, encounters, documents, consent, identity, portal intake, labs, e-prescribing, RCM, payments ledger, comms, voice, migration and a set of simulated rehearsal suites |
 | `apps/server`, `apps/web` | The staff HTTP server and the React staff page |
 | `packages/` | Shared contracts, the platform runtime (including the tenant transaction runner) and the test kit |
 | `adapters/` | Vendor adapters: Athena, Twilio, Medplum, MinIO, Stripe |
@@ -44,12 +44,13 @@ Main pieces: `apps/server/src/staff-journey.ts`, `apps/server/src/http.ts`,
 `modules/identity/src/auth-session-store.ts`, `modules/documents/src/document-history-store.ts`,
 `modules/documents/src/durable-blob-session.ts` and `adapters/minio/src/blob-store.ts`.
 
-Around that journey the tree also carries a synthetic activation console for an
-administrator (`apps/server/src/activation-console-synthetic*.ts`), a member portal intake
-with its own member session (`apps/server/src/portal-intake-synthetic-http.ts`,
-`apps/web/src/portal-intake/`), stricter intake-recovery handling on the staff page, and a
-local launcher with restart supervision (`tools/scripts/local-staff.mjs` and
-`tools/scripts/local-staff/`).
+Around that journey the staff server also serves a synthetic activation console for an
+administrator, kept apart from the ordinary staff session
+(`apps/server/src/activation-console-synthetic*.ts`, `apps/server/src/activation-admin-host.ts`),
+and a member portal intake with its own member session
+(`apps/server/src/portal-intake-synthetic-http.ts`, `apps/web/src/portal-intake/`). The tree
+also carries stricter intake-recovery handling on the staff page and a local launcher with
+restart supervision (`tools/scripts/local-staff.mjs` and `tools/scripts/local-staff/`).
 
 ## Build and test
 
@@ -63,16 +64,20 @@ pnpm --filter @practicehub/server exec vitest run
 pnpm --filter @practicehub/web exec vitest run --exclude "e2e/**"
 ```
 
-On November 28, 2026 this tree was checked on Windows with those tools. The install and
-the build succeeded and the workspace typecheck passed (102 of 102 tasks). The unit tests
-of the 14 packages changed by the latest work were run with the database tests excluded:
-3,544 passed and 7 were skipped, among them 111 server, 258 web, 461 documents, 538
-platform-core and 841 identity tests (`@practicehub/local-tools` needs `pnpm --filter
-@practicehub/local-tools run build` first). Two known failures remain.
-`modules/load-replay/src/replay-payload-corpus.test.ts` cannot load in a clone because it
-reads a verification oracle kept in the private documents, and one of the 75 launcher
-tests under `tools/scripts/` (`node --test`), the two-generation restart case in
-`local-staff/staff-restart-adapter.test.mjs`, fails.
+On November 28, 2026 this tree was checked on Windows with those tools. At commit
+`3635a08` the whole-workspace build, typecheck and lint passed, and so did the unit tests
+of every package but two (database tests excluded; `@practicehub/local-tools` needs
+`pnpm --filter @practicehub/local-tools run build` first). One of the two,
+`@practicehub/load-replay`, was fixed afterwards and passes at `2a7d48e` (89 tests). The
+other is a known failure that remains: two `@practicehub/local-tools` tests create a real
+file symlink and fail on a Windows account that is not allowed to (the other 428 pass).
+Later commits were checked package by package, among them 127 server tests at `2756ec3`
+and all 75 launcher tests under `tools/scripts/` (`node --test`) at `2a7d48e`.
+
+On Windows the root scripts `pnpm build`, `pnpm typecheck`, `pnpm lint` and `pnpm unit`
+start Turbo from inside the pnpm store. If the store sits under a long path and Windows
+long paths are off, they stop at once with `spawn ...turbo.exe ENOENT`. Keep the store on
+a short path; package-scoped `pnpm --filter` runs are not affected.
 
 `pnpm local:staff --config <target.json>` starts PostgreSQL and MinIO through
 `compose.yaml` and `compose.staff-local.yaml`, applies the migrations and synthetic seeds,
@@ -83,18 +88,36 @@ never removes a container or volume.
 
 ## Status and limits
 
-- The staff journey was reviewed and accepted on a local working copy in November 2026,
-  where 62 database checks and eight browser cases passed against a synthetic
-  PostgreSQL and MinIO stack. The work merged after that review (the activation console,
-  the member portal intake and the launcher changes) was committed as a working-tree
-  checkpoint and has not been reviewed the same way.
-- The database-backed tests (`*.db.test.ts`), the browser tests in `apps/web/e2e/` and
-  `pnpm local:staff` were **not** run on this published tree.
+- The staff journey was run on this tree at commit `cbca5fb` on November 28, 2026,
+  through `pnpm local:staff` against a synthetic PostgreSQL and MinIO stack whose volumes
+  were retained from an earlier run: all 51 migrations were already present and the 27
+  seeds were applied again. The eight browser cases in
+  `apps/web/e2e/staff-journey.test.ts` passed, the committed rows and the stored object
+  were read back with the restricted application role, the second tenant could read none
+  of them, and the app was restarted without reseeding and then shut down. A launch on
+  an empty database has not been run on this tree; separately, all 54 migrations of a
+  later commit were applied to an empty database with `pnpm local:migrate`. The
+  activation console and the member portal intake were reviewed package by package with
+  unit tests; neither has had a full run of that kind.
+- Most database-backed tests (`*.db.test.ts`, 38 files in 21 packages) were **not** run
+  on this tree. The comms and voice ones were run and passed; the scheduling database
+  tests currently fail. Of the browser tests in `apps/web/e2e/`, only the staff journey
+  was run against a served stack.
+- A fresh clone cannot list or run the whole browser suite: six test files load a
+  generated synthetic corpus (`synthetic-corpus/`) that is kept out of the repository,
+  together with the inputs needed to generate it. Run the browser test files by name.
+- The local stack's MinIO image in `compose.staff-local.yaml` is a third-party rebuild
+  pinned by digest. That build is affected by CVE-2025-62506. This is accepted for the
+  loopback-only synthetic stack and must be revisited before any other use.
 - Nothing has been deployed. Production hosting, real vendor integrations, real patient
   data, backup and restore, and the full practice test suite are unverified.
 - Simulated signing has no legal effect and gives no real-person identity assurance.
 - Requirements, planning documents and private tooling are kept out of this repository,
-  so the private verification gates in `pnpm verify` do not run from a fresh clone.
+  so the private verification gates in `pnpm verify` do not run from a fresh clone. The
+  root scripts `verify:publication`, `verify:temporal` and `export:public` point at such
+  private files and fail in a clone with a missing-file error. The subset a clone can
+  run is `node tools/scripts/verify.mjs --public`; it has not been run on the current
+  tree.
 - Many modules are implemented against simulators and doubles only. Treat the presence of
   a module as implementation breadth, not as a passing end-to-end feature.
 
