@@ -8,11 +8,7 @@ import { currentVersion, type DocumentVersion, type DocumentVersionKind } from '
 const contentHash = '0'.repeat(64);
 const privateKind = 'private-kind';
 
-function row(
-  versionNo: number,
-  kind: DocumentVersionKind,
-  superseded: boolean,
-): DocumentVersion {
+function row(versionNo: number, kind: DocumentVersionKind, superseded: boolean): DocumentVersion {
   return {
     versionEventId: 'synthetic-event',
     tenantId: 'synthetic-tenant',

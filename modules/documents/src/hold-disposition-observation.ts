@@ -16,13 +16,17 @@ export type HoldDispositionObservation =
     }
   | { readonly status: 'refused'; readonly code: 'invalid-disposition' };
 
-const refused: { readonly status: 'refused'; readonly code: 'invalid-disposition' } = Object.freeze({
-  status: 'refused',
-  code: 'invalid-disposition',
-});
+const refused: { readonly status: 'refused'; readonly code: 'invalid-disposition' } = Object.freeze(
+  {
+    status: 'refused',
+    code: 'invalid-disposition',
+  },
+);
 
 function isKnownSource(value: unknown): value is documents.DocumentSource {
-  return typeof value === 'string' && (documents.documentSources as readonly string[]).includes(value);
+  return (
+    typeof value === 'string' && (documents.documentSources as readonly string[]).includes(value)
+  );
 }
 
 function isRow(value: unknown): value is documents.DocumentStateRow {

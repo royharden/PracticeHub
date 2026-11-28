@@ -7,23 +7,25 @@ import { describe, expect, it } from 'vitest';
 
 import { blobRefFor, contentByteLength, hashContent } from './blob.js';
 import { amendDocumentCommand } from './commands/amend-document.command.js';
-import {
-  appendDocumentVersion,
-  currentVersion,
-  type DocumentVersionInput,
-} from './records.js';
+import { appendDocumentVersion, currentVersion, type DocumentVersionInput } from './records.js';
 
 const northwind = 'northwind-synthetic';
 const riverbend = 'riverbend-synthetic';
 const northwindContext = Object.freeze({ tenantId: northwind, scope: Object.freeze({}) });
 
 function grant(tenantId: string, state: CapabilityGrant['state']): readonly CapabilityGrant[] {
-  return Object.freeze([Object.freeze({
-    capabilityId: 'documents.records', tenantId, scope: Object.freeze({}), state,
-    sinceEventId: state === 'disabled' ? null : 'synthetic-cap:pkg104-northwind',
-    evidenceRefs: Object.freeze(['synthetic-evidence:pkg104']),
-    rollbackRef: 'synthetic-rollback:pkg104', synthetic: true,
-  })]);
+  return Object.freeze([
+    Object.freeze({
+      capabilityId: 'documents.records',
+      tenantId,
+      scope: Object.freeze({}),
+      state,
+      sinceEventId: state === 'disabled' ? null : 'synthetic-cap:pkg104-northwind',
+      evidenceRefs: Object.freeze(['synthetic-evidence:pkg104']),
+      rollbackRef: 'synthetic-rollback:pkg104',
+      synthetic: true,
+    }),
+  ]);
 }
 
 const authorizedNorthwindGrant = grant(northwind, 'simulated');
@@ -33,14 +35,24 @@ function fixtures(tenantId: string, label: string) {
     const bytes = `synthetic-pkg104:${label}:v${versionNo}`;
     const contentHash = hashContent(bytes);
     return Object.freeze({
-      tenantId, documentId: `pkg104-${label}`,
+      tenantId,
+      documentId: `pkg104-${label}`,
       versionEventId: `pkg104-${label}-v${versionNo}`,
-      versionNo, kind, blobRef: blobRefFor(contentHash), contentHash,
-      contentBytes: contentByteLength(bytes), mediaType: 'text/plain',
-      actorRef: 'synthetic-staff:pkg104', occurredAt: '2026-03-05T10:00:00Z', synthetic: true,
-      ...(kind === 'correction' ? {
-        supersedesVersionNo: 1, reasonRef: 'synthetic-reason:pkg104-correction',
-      } : {}),
+      versionNo,
+      kind,
+      blobRef: blobRefFor(contentHash),
+      contentHash,
+      contentBytes: contentByteLength(bytes),
+      mediaType: 'text/plain',
+      actorRef: 'synthetic-staff:pkg104',
+      occurredAt: '2026-03-05T10:00:00Z',
+      synthetic: true,
+      ...(kind === 'correction'
+        ? {
+            supersedesVersionNo: 1,
+            reasonRef: 'synthetic-reason:pkg104-correction',
+          }
+        : {}),
     });
   }
   const original = appendDocumentVersion([], version(1, 'original'));
@@ -55,12 +67,17 @@ describe('PKG104 amendment authorized-context/payload tenant binding', () => {
     const own = fixtures(northwind, 'northwind');
     const before = JSON.stringify(own);
     const invocation = amendDocumentCommand.invoke(
-      capabilityRegistryV1, authorizedNorthwindGrant, northwindContext,
+      capabilityRegistryV1,
+      authorizedNorthwindGrant,
+      northwindContext,
       { versions: own.versions, version: own.correction },
     );
     expect(invocation.decision).toMatchObject({
-      allowed: true, tenantId: northwind, capabilityId: 'documents.records',
-      grantState: 'simulated', minimumState: 'simulated',
+      allowed: true,
+      tenantId: northwind,
+      capabilityId: 'documents.records',
+      grantState: 'simulated',
+      minimumState: 'simulated',
     });
     expect(invocation.result.version).toEqual({ ...own.correction, superseded: false });
     expect(currentVersion(invocation.result.versions)).toBe(invocation.result.version);
@@ -84,25 +101,37 @@ describe('PKG104 amendment authorized-context/payload tenant binding', () => {
     } = {};
     try {
       observed.returned = amendDocumentCommand.invoke(
-        capabilityRegistryV1, authorizedNorthwindGrant, northwindContext,
+        capabilityRegistryV1,
+        authorizedNorthwindGrant,
+        northwindContext,
         { versions: foreign.versions, version: foreign.correction },
       );
     } catch (error) {
       observed.error = error;
     }
     // Assertions before the required regression failure preserve mutation checks.
-    expect(JSON.stringify({ own, foreign, authorizedNorthwindGrant, northwindContext })).toBe(before);
+    expect(JSON.stringify({ own, foreign, authorizedNorthwindGrant, northwindContext })).toBe(
+      before,
+    );
     expect(currentVersion(foreign.versions)?.versionNo).toBe(1);
     expect(currentVersion(own.versions)?.versionNo).toBe(1);
-    console.info('PKG104_CONTEXT_PAYLOAD_OBSERVATION ' + JSON.stringify({
-      contextTenant: northwindContext.tenantId,
-      grantTenants: authorizedNorthwindGrant.map((g) => g.tenantId),
-      payloadTenant: foreign.correction.tenantId,
-      returned: observed.returned ?? null,
-      errorName: observed.error instanceof Error ? observed.error.name : null,
-    }));
-    expect(observed.returned, 'authorized context must not return a foreign amendment result').toBeUndefined();
-    expect(observed.error, 'tenant mismatch must refuse before foreign result').toBeInstanceOf(Error);
+    console.info(
+      'PKG104_CONTEXT_PAYLOAD_OBSERVATION ' +
+        JSON.stringify({
+          contextTenant: northwindContext.tenantId,
+          grantTenants: authorizedNorthwindGrant.map((g) => g.tenantId),
+          payloadTenant: foreign.correction.tenantId,
+          returned: observed.returned ?? null,
+          errorName: observed.error instanceof Error ? observed.error.name : null,
+        }),
+    );
+    expect(
+      observed.returned,
+      'authorized context must not return a foreign amendment result',
+    ).toBeUndefined();
+    expect(observed.error, 'tenant mismatch must refuse before foreign result').toBeInstanceOf(
+      Error,
+    );
   });
 
   it('denies a matched disabled Riverbend context without treating it as the mismatch regression', () => {
@@ -113,7 +142,8 @@ describe('PKG104 amendment authorized-context/payload tenant binding', () => {
     try {
       expect(() => {
         returned = amendDocumentCommand.invoke(
-          capabilityRegistryV1, disabled,
+          capabilityRegistryV1,
+          disabled,
           { tenantId: riverbend, scope: {} },
           { versions: foreign.versions, version: foreign.correction },
         );

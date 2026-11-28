@@ -3,14 +3,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { observeFaxSenderPattern } from './fax-sender-pattern-observation.js';
 import * as fax from './fax-routing.js';
 
-function pattern(overrides: {
-  readonly outcomes?: readonly { readonly outcome: string }[];
-  readonly outreachThreshold?: number;
-  readonly perFaxMinimumConfidence?: number;
-  readonly tenantId?: string;
-  readonly senderRef?: string;
-  readonly perSenderNoteRef?: string;
-} = {}) {
+function pattern(
+  overrides: {
+    readonly outcomes?: readonly { readonly outcome: string }[];
+    readonly outreachThreshold?: number;
+    readonly perFaxMinimumConfidence?: number;
+    readonly tenantId?: string;
+    readonly senderRef?: string;
+    readonly perSenderNoteRef?: string;
+  } = {},
+) {
   return {
     tenantId: overrides.tenantId ?? 'synthetic-tenant',
     senderRef: overrides.senderRef ?? 'synthetic-sender',

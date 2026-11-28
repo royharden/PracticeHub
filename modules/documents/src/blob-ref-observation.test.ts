@@ -75,7 +75,13 @@ describe('blob ref observation', () => {
   it('refuses a non-string hash before the helper', () => {
     const producer = vi.spyOn(blobs, 'blobRefFor');
     const content = vi.spyOn(blobs, 'hashContent');
-    const cases: unknown[] = [null, undefined, 0, { hash: zeros }, { hash: zeros, bucket: 'other' }];
+    const cases: unknown[] = [
+      null,
+      undefined,
+      0,
+      { hash: zeros },
+      { hash: zeros, bucket: 'other' },
+    ];
     for (const hash of cases) {
       const before = typeof hash === 'object' && hash !== null ? structuredClone(hash) : hash;
       const result = observeBlobRef(hash);

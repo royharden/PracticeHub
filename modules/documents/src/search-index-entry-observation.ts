@@ -17,9 +17,7 @@ export interface SearchIndexEntryRefusedV1 {
   readonly code: 'invalid-index';
 }
 
-export type SearchIndexEntryObservationV1 =
-  | SearchIndexEntryObservedV1
-  | SearchIndexEntryRefusedV1;
+export type SearchIndexEntryObservationV1 = SearchIndexEntryObservedV1 | SearchIndexEntryRefusedV1;
 
 interface SearchIndexObservationInput {
   readonly tenantId: string;

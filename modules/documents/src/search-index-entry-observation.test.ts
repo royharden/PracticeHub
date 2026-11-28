@@ -138,10 +138,7 @@ describe('observeSearchIndexEntry', () => {
   });
 
   it('refuses an unknown segment or partition tag before the checker', () => {
-    const cases = [
-      row({ segments: ['imaging'] }),
-      row({ partitionTags: ['phi'] }),
-    ];
+    const cases = [row({ segments: ['imaging'] }), row({ partitionTags: ['phi'] })];
     const checker = vi.spyOn(records, 'assertSearchIndexEntryWellFormed');
     const search = vi.spyOn(records, 'scopedSearch');
     const current = vi.spyOn(records, 'currentVersion');

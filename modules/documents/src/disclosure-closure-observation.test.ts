@@ -3,24 +3,25 @@ import { describe, expect, it, vi } from 'vitest';
 import { observeDisclosureClosure } from './disclosure-closure-observation.js';
 import * as records from './records.js';
 
-const blob =
-  'blob://documents/0000000000000000000000000000000000000000000000000000000000000000';
+const blob = 'blob://documents/0000000000000000000000000000000000000000000000000000000000000000';
 
-function disclosure(overrides: {
-  readonly disclosureId?: unknown;
-  readonly tenantId?: unknown;
-  readonly subjectPersonRef?: unknown;
-  readonly recipientRef?: unknown;
-  readonly purpose?: unknown;
-  readonly requestedBy?: unknown;
-  readonly includedArtifactRefs?: unknown;
-  readonly excludedOutOfScopeRefs?: unknown;
-  readonly excludedGeneticRefs?: unknown;
-  readonly disclosedAt?: unknown;
-  readonly closureStatus?: unknown;
-  readonly closureEvidenceRef?: unknown;
-  readonly synthetic?: unknown;
-} = {}) {
+function disclosure(
+  overrides: {
+    readonly disclosureId?: unknown;
+    readonly tenantId?: unknown;
+    readonly subjectPersonRef?: unknown;
+    readonly recipientRef?: unknown;
+    readonly purpose?: unknown;
+    readonly requestedBy?: unknown;
+    readonly includedArtifactRefs?: unknown;
+    readonly excludedOutOfScopeRefs?: unknown;
+    readonly excludedGeneticRefs?: unknown;
+    readonly disclosedAt?: unknown;
+    readonly closureStatus?: unknown;
+    readonly closureEvidenceRef?: unknown;
+    readonly synthetic?: unknown;
+  } = {},
+) {
   return {
     disclosureId: 'synthetic-disclosure',
     tenantId: 'synthetic-tenant',
@@ -221,22 +222,21 @@ describe('disclosure closure calendar and artifact-list regressions', () => {
     }
   });
 
-  it.each([
-    '10000-01-01T00:00:00Z',
-    '+002026-01-01T00:00:00Z',
-    '2026-01-01T00:00:00.1234Z',
-  ])('keeps the declared UTC shape restriction for %s', (disclosedAt) => {
-    const spy = vi.spyOn(records, 'closeDisclosure');
-    try {
-      expect(observeDisclosureClosure(disclosure({ disclosedAt }), 'synthetic-closure')).toEqual({
-        status: 'refused',
-        code: 'invalid-closure',
-      });
-      expect(spy).not.toHaveBeenCalled();
-    } finally {
-      spy.mockRestore();
-    }
-  });
+  it.each(['10000-01-01T00:00:00Z', '+002026-01-01T00:00:00Z', '2026-01-01T00:00:00.1234Z'])(
+    'keeps the declared UTC shape restriction for %s',
+    (disclosedAt) => {
+      const spy = vi.spyOn(records, 'closeDisclosure');
+      try {
+        expect(observeDisclosureClosure(disclosure({ disclosedAt }), 'synthetic-closure')).toEqual({
+          status: 'refused',
+          code: 'invalid-closure',
+        });
+        expect(spy).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
 
   // PKG97-0976-F2: every numeric position must own a grammar-valid string ref.
   it.each([

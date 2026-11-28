@@ -3,25 +3,26 @@ import { describe, expect, it, vi } from 'vitest';
 import { observeDisclosureAudit } from './disclosure-audit-observation.js';
 import * as records from './records.js';
 
-const blob =
-  'blob://documents/0000000000000000000000000000000000000000000000000000000000000000';
+const blob = 'blob://documents/0000000000000000000000000000000000000000000000000000000000000000';
 
-function disclosure(overrides: {
-  readonly disclosureId?: unknown;
-  readonly tenantId?: unknown;
-  readonly subjectPersonRef?: unknown;
-  readonly recipientRef?: unknown;
-  readonly purpose?: unknown;
-  readonly requestedBy?: unknown;
-  readonly includedArtifactRefs?: unknown;
-  readonly excludedOutOfScopeRefs?: unknown;
-  readonly excludedGeneticRefs?: unknown;
-  readonly geneticIncludedUnder?: unknown;
-  readonly disclosedAt?: unknown;
-  readonly closureStatus?: unknown;
-  readonly closureEvidenceRef?: unknown;
-  readonly synthetic?: unknown;
-} = {}) {
+function disclosure(
+  overrides: {
+    readonly disclosureId?: unknown;
+    readonly tenantId?: unknown;
+    readonly subjectPersonRef?: unknown;
+    readonly recipientRef?: unknown;
+    readonly purpose?: unknown;
+    readonly requestedBy?: unknown;
+    readonly includedArtifactRefs?: unknown;
+    readonly excludedOutOfScopeRefs?: unknown;
+    readonly excludedGeneticRefs?: unknown;
+    readonly geneticIncludedUnder?: unknown;
+    readonly disclosedAt?: unknown;
+    readonly closureStatus?: unknown;
+    readonly closureEvidenceRef?: unknown;
+    readonly synthetic?: unknown;
+  } = {},
+) {
   return {
     disclosureId: 'synthetic-disclosure',
     tenantId: 'synthetic-tenant',
@@ -158,7 +159,10 @@ describe('disclosure audit observation', () => {
     { name: 'purpose marketing', input: () => disclosure({ purpose: 'marketing' }) },
     { name: 'tenant Synthetic', input: () => disclosure({ tenantId: 'Synthetic' }) },
     { name: 'disclosureId Synthetic', input: () => disclosure({ disclosureId: 'Synthetic' }) },
-    { name: 'subject with a space', input: () => disclosure({ subjectPersonRef: 'synthetic subject' }) },
+    {
+      name: 'subject with a space',
+      input: () => disclosure({ subjectPersonRef: 'synthetic subject' }),
+    },
     { name: 'recipient Recipient', input: () => disclosure({ recipientRef: 'Recipient' }) },
     { name: 'actor Actor', input: () => disclosure({ requestedBy: 'Actor' }) },
     {

@@ -40,8 +40,12 @@ function storedVersion(
   store: InMemoryBlobStore,
   content: typeof originalContent,
   fields: Pick<DocumentVersionInput, 'versionEventId' | 'versionNo' | 'kind'> &
-    Partial<Pick<DocumentVersionInput,
-      'tenantId' | 'documentId' | 'supersedesVersionNo' | 'concernsVersionNo' | 'reasonRef'>>,
+    Partial<
+      Pick<
+        DocumentVersionInput,
+        'tenantId' | 'documentId' | 'supersedesVersionNo' | 'concernsVersionNo' | 'reasonRef'
+      >
+    >,
 ): DocumentVersionInput {
   const stat = store.put({ bytes: content.bytes, mediaType: 'text/plain', synthetic: true });
   expect(stat).toEqual({
@@ -52,7 +56,8 @@ function storedVersion(
   });
   // Anchors come from actual put results; literals above are independent oracles.
   return Object.freeze({
-    tenantId: tenant, documentId,
+    tenantId: tenant,
+    documentId,
     blobRef: stat.ref,
     contentHash: stat.contentHash,
     contentBytes: stat.contentBytes,
@@ -70,32 +75,54 @@ function frozenHistory(versions: readonly DocumentVersion[]): readonly DocumentV
 
 function original(store: InMemoryBlobStore) {
   const input = storedVersion(store, originalContent, {
-    versionEventId: 'pkg102-original', versionNo: 1, kind: 'original',
+    versionEventId: 'pkg102-original',
+    versionNo: 1,
+    kind: 'original',
   });
   const result = appendDocumentVersion([], input);
-  return { input, version: Object.freeze(result.version), versions: frozenHistory(result.versions) };
+  return {
+    input,
+    version: Object.freeze(result.version),
+    versions: frozenHistory(result.versions),
+  };
 }
 
 function correction(store: InMemoryBlobStore): DocumentVersionInput {
   return storedVersion(store, correctionContent, {
-    versionEventId: 'pkg102-correction', versionNo: 2, kind: 'correction',
-    supersedesVersionNo: 1, reasonRef: 'synthetic-reason:pkg102-correction',
+    versionEventId: 'pkg102-correction',
+    versionNo: 2,
+    kind: 'correction',
+    supersedesVersionNo: 1,
+    reasonRef: 'synthetic-reason:pkg102-correction',
   });
 }
 
 function grants(state: CapabilityGrant['state']): readonly CapabilityGrant[] {
-  return Object.freeze([Object.freeze({
-    capabilityId: 'documents.records', tenantId: tenant, scope: Object.freeze({}), state,
-    sinceEventId: 'synthetic-cap:pkg102',
-    evidenceRefs: Object.freeze(['synthetic-evidence:pkg102']),
-    rollbackRef: 'synthetic-rollback:pkg102', synthetic: true,
-  })]);
+  return Object.freeze([
+    Object.freeze({
+      capabilityId: 'documents.records',
+      tenantId: tenant,
+      scope: Object.freeze({}),
+      state,
+      sinceEventId: 'synthetic-cap:pkg102',
+      evidenceRefs: Object.freeze(['synthetic-evidence:pkg102']),
+      rollbackRef: 'synthetic-rollback:pkg102',
+      synthetic: true,
+    }),
+  ]);
 }
 
-function expectStored(store: InMemoryBlobStore, version: DocumentVersion, content: typeof originalContent) {
+function expectStored(
+  store: InMemoryBlobStore,
+  version: DocumentVersion,
+  content: typeof originalContent,
+) {
   expect(store.get(version.blobRef)).toEqual({
-    ref: version.blobRef, contentHash: content.hash, contentBytes: content.length,
-    mediaType: 'text/plain', bytes: content.bytes,
+    ref: version.blobRef,
+    contentHash: content.hash,
+    contentBytes: content.length,
+    mediaType: 'text/plain',
+    bytes: content.bytes,
   });
   expect(version.blobRef).toBe(`blob://documents/${content.hash}`);
   expect(version.contentHash).toBe(content.hash);
@@ -112,19 +139,23 @@ describe('PKG102 stored UTF-8 -> gated correction -> preserved lineage', () => {
     const before = JSON.stringify({ first, candidate });
     const originalBlob = store.get(first.version.blobRef);
     const invocation = amendDocumentCommand.invoke(
-      capabilityRegistryV1, grants('simulated'), context,
+      capabilityRegistryV1,
+      grants('simulated'),
+      context,
       Object.freeze({ versions: first.versions, version: candidate }),
     );
     expect(invocation.decision).toMatchObject({
-      allowed: true, tenantId: tenant, capabilityId: 'documents.records',
-      minimumState: 'simulated', grantState: 'simulated', checkpoint: 'drain',
+      allowed: true,
+      tenantId: tenant,
+      capabilityId: 'documents.records',
+      minimumState: 'simulated',
+      grantState: 'simulated',
+      checkpoint: 'drain',
       sinceEventId: 'synthetic-cap:pkg102',
     });
     expect(invocation.result.version).toEqual({ ...candidate, superseded: false });
     const lineage = versionLineage(invocation.result.versions, tenant, documentId);
-    expect(lineage).toEqual([
-      { ...first.version, superseded: true }, invocation.result.version,
-    ]);
+    expect(lineage).toEqual([{ ...first.version, superseded: true }, invocation.result.version]);
     expect(lineage.map((v) => v.versionNo)).toEqual([1, 2]);
     expect(currentVersion(lineage)).toBe(invocation.result.version);
     expect(currentVersion(lineage)?.kind).toBe('correction');
@@ -150,10 +181,10 @@ describe('PKG102 stored UTF-8 -> gated correction -> preserved lineage', () => {
       const before = JSON.stringify({ first, candidate, grant });
       let returned: ReturnType<typeof amendDocumentCommand.invoke> | undefined;
       expect(() => {
-        returned = amendDocumentCommand.invoke(
-          capabilityRegistryV1, grant, context,
-          { versions: first.versions, version: candidate },
-        );
+        returned = amendDocumentCommand.invoke(capabilityRegistryV1, grant, context, {
+          versions: first.versions,
+          version: candidate,
+        });
       }).toThrow(CapabilityDeniedError);
       expect(returned).toBeUndefined();
       expect(currentVersion(first.versions)).toBe(first.version);
@@ -161,8 +192,10 @@ describe('PKG102 stored UTF-8 -> gated correction -> preserved lineage', () => {
       expect(store.get(candidate.blobRef).bytes).toBe(correctionContent.bytes);
 
       const statement = storedVersion(store, disagreementContent, {
-        versionEventId: `pkg102-disagreement-${state}`, versionNo: 2,
-        kind: 'statement-of-disagreement', concernsVersionNo: 1,
+        versionEventId: `pkg102-disagreement-${state}`,
+        versionNo: 2,
+        kind: 'statement-of-disagreement',
+        concernsVersionNo: 1,
       });
       const appended = appendDocumentVersion(first.versions, statement);
       const lineage = versionLineage(appended.versions, tenant, documentId);
@@ -185,10 +218,14 @@ describe('PKG102 stored UTF-8 -> gated correction -> preserved lineage', () => {
     expect(omittedReason).toBe('synthetic-reason:pkg102-correction');
     const candidate = Object.freeze({ ...withoutReason, versionEventId: 'pkg102-reasonless' });
     const before = JSON.stringify({ first, candidate });
-    expect(() => amendDocumentCommand.invoke(
-      capabilityRegistryV1, grants('simulated'), context,
-      { versions: first.versions, version: candidate },
-    )).toThrow(new DocumentError('a correction records its reason (REQ-DOC-003 — the amendment basis)'));
+    expect(() =>
+      amendDocumentCommand.invoke(capabilityRegistryV1, grants('simulated'), context, {
+        versions: first.versions,
+        version: candidate,
+      }),
+    ).toThrow(
+      new DocumentError('a correction records its reason (REQ-DOC-003 — the amendment basis)'),
+    );
     expect(currentVersion(first.versions)).toBe(first.version);
     expect(versionLineage(first.versions, tenant, documentId)).toEqual([first.version]);
     expectStored(store, first.version, originalContent);
@@ -199,15 +236,24 @@ describe('PKG102 stored UTF-8 -> gated correction -> preserved lineage', () => {
     const store = new InMemoryBlobStore();
     const first = original(store);
     const accepted = amendDocumentCommand.invoke(
-      capabilityRegistryV1, grants('simulated'), context,
+      capabilityRegistryV1,
+      grants('simulated'),
+      context,
       { versions: first.versions, version: correction(store) },
     ).result;
     const history = frozenHistory(accepted.versions);
-    const stale = Object.freeze({ ...correction(store), versionEventId: 'pkg102-stale-v3', versionNo: 3 });
+    const stale = Object.freeze({
+      ...correction(store),
+      versionEventId: 'pkg102-stale-v3',
+      versionNo: 3,
+    });
     const before = JSON.stringify({ first, history, stale });
-    expect(() => amendDocumentCommand.invoke(
-      capabilityRegistryV1, grants('simulated'), context, { versions: history, version: stale },
-    )).toThrow(new DocumentError('a correction must supersede the current head (v2); got v1'));
+    expect(() =>
+      amendDocumentCommand.invoke(capabilityRegistryV1, grants('simulated'), context, {
+        versions: history,
+        version: stale,
+      }),
+    ).toThrow(new DocumentError('a correction must supersede the current head (v2); got v1'));
     expect(currentVersion(history)).toBe(accepted.version);
     expect(versionLineage(history, tenant, documentId).map((v) => v.versionNo)).toEqual([1, 2]);
     expectStored(store, accepted.version, correctionContent);
@@ -221,14 +267,22 @@ describe('PKG102 stored UTF-8 -> gated correction -> preserved lineage', () => {
     const store = new InMemoryBlobStore();
     const first = original(store);
     const accepted = amendDocumentCommand.invoke(
-      capabilityRegistryV1, grants('simulated'), context,
+      capabilityRegistryV1,
+      grants('simulated'),
+      context,
       { versions: first.versions, version: correction(store) },
     ).result;
     const otherDocInput = storedVersion(store, originalContent, {
-      versionEventId: 'pkg102-other-document', versionNo: 1, kind: 'original', documentId: 'pkg102-other-document',
+      versionEventId: 'pkg102-other-document',
+      versionNo: 1,
+      kind: 'original',
+      documentId: 'pkg102-other-document',
     });
     const otherTenantInput = storedVersion(store, disagreementContent, {
-      versionEventId: 'pkg102-other-tenant', versionNo: 1, kind: 'original', tenantId: 'riverbend-synthetic',
+      versionEventId: 'pkg102-other-tenant',
+      versionNo: 1,
+      kind: 'original',
+      tenantId: 'riverbend-synthetic',
     });
     const otherDoc = appendDocumentVersion([], otherDocInput).version;
     const otherTenant = appendDocumentVersion([], otherTenantInput).version;

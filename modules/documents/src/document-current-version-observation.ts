@@ -21,8 +21,7 @@ export interface DocumentCurrentVersionRefused {
 }
 
 export type DocumentCurrentVersionObservation =
-  | DocumentCurrentVersionObserved
-  | DocumentCurrentVersionRefused;
+  DocumentCurrentVersionObserved | DocumentCurrentVersionRefused;
 
 function refused(): DocumentCurrentVersionRefused {
   return Object.freeze({ status: 'refused', code: 'invalid-version' });

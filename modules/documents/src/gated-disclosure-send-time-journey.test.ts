@@ -111,12 +111,14 @@ function assertAccountingAndClosure(
     includedArtifactRefs: included,
     excludedOutOfScopeRefs: [billing],
     excludedGeneticRefs: geneticAllowed ? [] : [genetic],
-    ...(geneticAllowed ? {
-      geneticIncludedUnder: {
-        authorizationRef: activeAuthorization.authorizationId,
-        writtenEvidenceRef: activeAuthorization.writtenEvidenceRef,
-      },
-    } : {}),
+    ...(geneticAllowed
+      ? {
+          geneticIncludedUnder: {
+            authorizationRef: activeAuthorization.authorizationId,
+            writtenEvidenceRef: activeAuthorization.writtenEvidenceRef,
+          },
+        }
+      : {}),
     disclosedAt: `${request.sendDate}T00:00:00Z`,
     closureStatus: 'transmitted',
     synthetic: true,
@@ -151,8 +153,7 @@ function assertAccountingAndClosure(
   expect(emitted.record.partitionTags).toEqual(geneticAllowed ? ['gipa-genetic'] : undefined);
   expect(emitted.record.chainSeq).toBe(1);
   expect(emitted.record.prevHash).toBe('genesis');
-  expect(emitted.state.get(`${tenant}|${request.sendDate}`)?.head)
-    .toBe(emitted.record.entryHash);
+  expect(emitted.state.get(`${tenant}|${request.sendDate}`)?.head).toBe(emitted.record.entryHash);
 
   for (const invalidEvidence of ['', 'not a valid reference']) {
     expect(() => closeDisclosure(disclosure, invalidEvidence)).toThrow(/closureEvidenceRef/);
@@ -167,8 +168,9 @@ function assertAccountingAndClosure(
   expect(closed.includedArtifactRefs).toEqual(included);
   expect(closed.excludedOutOfScopeRefs).toEqual([billing]);
   expect(closed.excludedGeneticRefs).toEqual(geneticAllowed ? [] : [genetic]);
-  expect(() => closeDisclosure(closed, 'synthetic-delivery-evidence:again'))
-    .toThrow(/already closed/);
+  expect(() => closeDisclosure(closed, 'synthetic-delivery-evidence:again')).toThrow(
+    /already closed/,
+  );
   expect(disclosure.closureStatus).toBe('transmitted');
   expect(disclosure.closureEvidenceRef).toBeUndefined();
 }
@@ -179,7 +181,9 @@ describe('PKG-99 capability -> real send-time policy -> accounting -> evidenced 
     const guard = observedRealGuard();
     const firstRequest = requestFor('before-expiry', '2026-03-15');
     const first = discloseRecordsCommand.invoke(
-      capabilityRegistryV1, [simulatedGrant], { tenantId: tenant, scope: {} },
+      capabilityRegistryV1,
+      [simulatedGrant],
+      { tenantId: tenant, scope: {} },
       { request: firstRequest, candidates, guard, authorizations: [activeAuthorization] },
     );
     expect(first.decision.allowed).toBe(true);
@@ -189,43 +193,67 @@ describe('PKG-99 capability -> real send-time policy -> accounting -> evidenced 
 
     const secondRequest = requestFor('after-expiry', '2026-04-02');
     const second = discloseRecordsCommand.invoke(
-      capabilityRegistryV1, [simulatedGrant], { tenantId: tenant, scope: {} },
+      capabilityRegistryV1,
+      [simulatedGrant],
+      { tenantId: tenant, scope: {} },
       { request: secondRequest, candidates, guard, authorizations: [activeAuthorization] },
     );
     expect(second.decision.allowed).toBe(true);
     assertAccountingAndClosure(second.result, secondRequest, false);
     expect(guard).toHaveBeenCalledTimes(2);
-    expect(guard.mock.calls.map(([request]) => request.sendDate))
-      .toEqual(['2026-03-15', '2026-04-02']);
-    expect(guard.mock.calls.map(([request]) => request.items.map((item) => item.artifactRef)))
-      .toEqual([[clinical, genetic], [clinical, genetic]]);
-    expect(guard.mock.results.map((result) => result.value.authorizationCheckedAt))
-      .toEqual(['send-time', 'send-time']);
+    expect(guard.mock.calls.map(([request]) => request.sendDate)).toEqual([
+      '2026-03-15',
+      '2026-04-02',
+    ]);
+    expect(
+      guard.mock.calls.map(([request]) => request.items.map((item) => item.artifactRef)),
+    ).toEqual([
+      [clinical, genetic],
+      [clinical, genetic],
+    ]);
+    expect(guard.mock.results.map((result) => result.value.authorizationCheckedAt)).toEqual([
+      'send-time',
+      'send-time',
+    ]);
     expect(first.result).toEqual(prior);
     expect(first.result).not.toBe(second.result);
   });
 
   it.each([
-    { name: 'on the exclusive expiry boundary', sendDate: '2026-04-01', auths: [activeAuthorization] },
+    {
+      name: 'on the exclusive expiry boundary',
+      sendDate: '2026-04-01',
+      auths: [activeAuthorization],
+    },
     { name: 'before the grant date', sendDate: '2026-02-28', auths: [activeAuthorization] },
     { name: 'without an authorization', sendDate: '2026-03-15', auths: [] },
-    { name: 'with a revoked authorization', sendDate: '2026-03-15',
-      auths: [{ ...activeAuthorization, status: 'revoked' as const }] },
-    { name: 'with another subject authorization', sendDate: '2026-03-15',
-      auths: [{ ...activeAuthorization, subjectPersonRef: 'synthetic-pkg99-other-subject' }] },
-  ])('excludes genetic $name and accounts/closes only the actual included clinical set',
+    {
+      name: 'with a revoked authorization',
+      sendDate: '2026-03-15',
+      auths: [{ ...activeAuthorization, status: 'revoked' as const }],
+    },
+    {
+      name: 'with another subject authorization',
+      sendDate: '2026-03-15',
+      auths: [{ ...activeAuthorization, subjectPersonRef: 'synthetic-pkg99-other-subject' }],
+    },
+  ])(
+    'excludes genetic $name and accounts/closes only the actual included clinical set',
     ({ sendDate, auths }) => {
       // Wrong-subject case catches the legacy adapter's request-subject stamping.
       const guard = observedRealGuard();
       const request = requestFor('refusal-variant', sendDate);
       const invocation = discloseRecordsCommand.invoke(
-        capabilityRegistryV1, [simulatedGrant], { tenantId: tenant, scope: {} },
+        capabilityRegistryV1,
+        [simulatedGrant],
+        { tenantId: tenant, scope: {} },
         { request, candidates, guard, authorizations: auths },
       );
       expect(invocation.decision.allowed).toBe(true);
       expect(guard).toHaveBeenCalledExactlyOnceWith({
         items: candidates.slice(0, 2).map(({ artifactRef, partitionTags }) => ({
-          artifactRef, partitionTags,
+          artifactRef,
+          partitionTags,
         })),
         subjectPersonRef: subject,
         authorizations: auths,
@@ -233,12 +261,14 @@ describe('PKG-99 capability -> real send-time policy -> accounting -> evidenced 
       });
       expect(guard.mock.results[0]?.value.authorizationCheckedAt).toBe('send-time');
       assertAccountingAndClosure(invocation.result, request, false);
-    });
+    },
+  );
 
   it.each([
     { name: 'scaffolded', tenantId: tenant },
     { name: 'disabled', tenantId: 'riverbend-synthetic' },
-  ])('the seeded $name capability refuses before the real guard or follow-up steps',
+  ])(
+    'the seeded $name capability refuses before the real guard or follow-up steps',
     ({ tenantId }) => {
       const guard = observedRealGuard();
       const completed: RecordsDisclosure[] = [];
@@ -246,19 +276,29 @@ describe('PKG-99 capability -> real send-time policy -> accounting -> evidenced 
       const closures: RecordsDisclosure[] = [];
       expect(() => {
         const { result } = discloseRecordsCommand.invoke(
-          capabilityRegistryV1, seededGrants, { tenantId, scope: {} },
-          { request: requestFor('denied', '2026-03-15', tenantId), candidates, guard,
-            authorizations: [activeAuthorization] },
+          capabilityRegistryV1,
+          seededGrants,
+          { tenantId, scope: {} },
+          {
+            request: requestFor('denied', '2026-03-15', tenantId),
+            candidates,
+            guard,
+            authorizations: [activeAuthorization],
+          },
         );
         completed.push(result);
-        audits.push(emitAuditEvent(emptyChainState, {
-          ...disclosureAuditInput(result), auditId: 'audit-pkg99-denied',
-        }));
+        audits.push(
+          emitAuditEvent(emptyChainState, {
+            ...disclosureAuditInput(result),
+            auditId: 'audit-pkg99-denied',
+          }),
+        );
         closures.push(closeDisclosure(result, 'synthetic-delivery-evidence:denied'));
       }).toThrow(CapabilityDeniedError);
       expect(guard).not.toHaveBeenCalled();
       expect(completed).toEqual([]);
       expect(audits).toEqual([]);
       expect(closures).toEqual([]);
-    });
+    },
+  );
 });

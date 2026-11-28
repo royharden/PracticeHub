@@ -13,7 +13,10 @@ describe('blob ref predicate observation', () => {
   });
 
   it('calls isBlobRef and records a documents-bucket match', () => {
-    const source = readFileSync(new URL('./blob-ref-predicate-observation.ts', import.meta.url), 'utf8');
+    const source = readFileSync(
+      new URL('./blob-ref-predicate-observation.ts', import.meta.url),
+      'utf8',
+    );
     expect(source).toContain('isBlobRef');
     expect(source).not.toContain('refPattern');
     expect(source).not.toContain('[0-9a-f]{64}');

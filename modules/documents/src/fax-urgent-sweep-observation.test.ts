@@ -160,9 +160,7 @@ describe('fax urgent sweep observation', () => {
     },
     {
       name: 'synthetic false',
-      pending: () => [
-        row('synthetic-a', 'positive', '2026-01-01T00:00:00Z', { synthetic: false }),
-      ],
+      pending: () => [row('synthetic-a', 'positive', '2026-01-01T00:00:00Z', { synthetic: false })],
     },
     {
       name: 'empty idempotency key',

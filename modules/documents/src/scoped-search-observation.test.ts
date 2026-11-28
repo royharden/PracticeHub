@@ -149,8 +149,16 @@ describe('observeScopedSearch', () => {
       readonly scope: Parameters<typeof observeScopedSearch>[2];
       readonly leak: string;
     }> = [
-      { rows: [entry('synthetic-document', 'referral', 'referral fax', { segments: ['imaging'] })], scope, leak: 'imaging' },
-      { rows: [entry('synthetic-document', 'referral', 'referral fax', { partitionTags: ['phi'] })], scope, leak: 'phi' },
+      {
+        rows: [entry('synthetic-document', 'referral', 'referral fax', { segments: ['imaging'] })],
+        scope,
+        leak: 'imaging',
+      },
+      {
+        rows: [entry('synthetic-document', 'referral', 'referral fax', { partitionTags: ['phi'] })],
+        scope,
+        leak: 'phi',
+      },
       { rows: index(), scope: clearance({ segmentClearances: ['imaging'] }), leak: 'imaging' },
       { rows: index(), scope: clearance({ partitionClearances: ['phi'] }), leak: 'phi' },
     ];

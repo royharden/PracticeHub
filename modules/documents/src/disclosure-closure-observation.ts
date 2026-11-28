@@ -40,8 +40,7 @@ function isInstant(value: unknown): value is string {
   if (typeof value !== 'string' || !isoUtcInstant.test(value)) return false;
   const instant = new Date(value);
   return (
-    !Number.isNaN(instant.getTime()) &&
-    instant.toISOString().slice(0, 19) === value.slice(0, 19)
+    !Number.isNaN(instant.getTime()) && instant.toISOString().slice(0, 19) === value.slice(0, 19)
   );
 }
 
