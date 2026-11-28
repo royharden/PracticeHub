@@ -1,105 +1,104 @@
 # PracticeHub
 
-A multi-tenant practice-operations platform, built as a modular monolith with
-per-module capability-state activation. This repository is a filtered public
-snapshot of the platform code.
+PracticeHub is a multi-tenant platform for running a medical practice: clinical care,
+revenue cycle and office operations behind one set of typed contracts, tenant isolation
+and an audit trail. It is built as a modular monolith. Each module owns its schema and
+row-level tenancy, vendor SDKs stay behind adapters, and every capability is activated
+per tenant through a recorded capability state rather than switched on globally.
 
-## Layout
+Everything here runs on synthetic data. No real patient data, vendor account or
+production deployment is involved.
 
-- `apps/` — deployable API and web front-ends
-- `modules/` — domain modules (schema-per-module, row-level tenancy)
-- `packages/` — shared libraries and test kit
-- `adapters/` — vendor-facing adapters (vendor SDKs live only here)
-- `sims/` — local vendor simulators for offline development
-- `tools/` — build orchestration and verification validators
-- `infra/` — local Docker topology and database bootstrap
+## What is in the repository
 
-## Development
+| Path | Contents |
+| --- | --- |
+| `modules/` | 61 domain modules, among them scheduling, encounters, documents, consent, identity, portal intake, labs, e-prescribing, RCM, payments ledger, comms, voice, migration and a set of simulated rehearsal suites |
+| `apps/server`, `apps/web` | The staff HTTP server and the React staff page |
+| `packages/` | Shared contracts, the platform runtime (including the tenant transaction runner) and the test kit |
+| `adapters/` | Vendor adapters: Athena, Twilio, Medplum, MinIO, Stripe |
+| `sims/` | Local simulators for e-signature, fax, identity proofing, Stripe, Twilio voice and Synthea |
+| `tools/` | Build orchestration, local database tooling and validators |
+| `infra/` | Docker Compose topology, migrations and synthetic seeds |
 
-Local-first and synthetic-data only; the stack runs under Docker Compose.
-Requirements, planning, and internal tooling are kept out of this snapshot, so a
-fresh clone is a code reference rather than a one-command build.
+## The staff journey
 
-### Synthetic staff app construction
+The newest slice is an end-to-end workflow for a practice staff member on the synthetic
+tenant `northwind-synthetic`:
 
-The staff React page and loopback HTTP host live in `apps/web` and `apps/server`.
-Use Node 24.18.0 and pnpm 11.9.0. After installing the exact lockfile dependencies
-with lifecycle scripts disabled (`pnpm install --frozen-lockfile --ignore-scripts`),
-build both app artifacts with:
+1. Submit a patient intake from the staff page.
+2. File the resulting document. Filing refuses a document that carries none of the
+   attributes it can observe, and the refusal is recorded in the audit trail.
+3. Record consent and sign the document through the simulated e-signature provider.
+4. Read the work queue and the audit trail for the same request.
+
+The server runs each request in a pooled transaction bound to the authorized tenant,
+reloads the staff session on every lookup and stores document bytes in MinIO while the
+version history lives in PostgreSQL. The browser never chooses the tenant or the
+session; the server selects the synthetic scenario. A second synthetic tenant
+(`riverbend-synthetic`) is left without the activated capabilities, so its refusals are
+real refusals.
+
+Main pieces: `apps/server/src/staff-journey.ts`, `apps/server/src/http.ts`,
+`apps/web/src/staff/`, `packages/platform/src/tenant-transaction.ts`,
+`modules/identity/src/auth-session-store.ts`, `modules/documents/src/document-history-store.ts`,
+`modules/documents/src/durable-blob-session.ts` and `adapters/minio/src/blob-store.ts`.
+
+Around that journey the tree also carries a synthetic activation console for an
+administrator (`apps/server/src/activation-console-synthetic*.ts`), a member portal intake
+with its own member session (`apps/server/src/portal-intake-synthetic-http.ts`,
+`apps/web/src/portal-intake/`), stricter intake-recovery handling on the staff page, and a
+local launcher with restart supervision (`tools/scripts/local-staff.mjs` and
+`tools/scripts/local-staff/`).
+
+## Build and test
+
+Requires Node 24.18.0 (`.nvmrc`) and pnpm 11.9.0.
 
 ```sh
-pnpm local:staff:build
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm local:staff:build        # builds the web assets and the staff server bundle
+pnpm typecheck
+pnpm --filter @practicehub/server exec vitest run
+pnpm --filter @practicehub/web exec vitest run --exclude "e2e/**"
 ```
 
-This builds the web assets in `apps/web/dist` and the server library in
-`apps/server/dist`. Build configuration disables `.env` discovery. The command
-does not start a service, create a database, or claim workflow acceptance.
+On November 28, 2026 this tree was checked on Windows with those tools. The install and
+the build succeeded and the workspace typecheck passed (102 of 102 tasks). The unit tests
+of the 14 packages changed by the latest work were run with the database tests excluded:
+3,544 passed and 7 were skipped, among them 111 server, 258 web, 461 documents, 538
+platform-core and 841 identity tests (`@practicehub/local-tools` needs `pnpm --filter
+@practicehub/local-tools run build` first). Two known failures remain.
+`modules/load-replay/src/replay-payload-corpus.test.ts` cannot load in a clone because it
+reads a verification oracle kept in the private documents, and one of the 75 launcher
+tests under `tools/scripts/` (`node --test`), the two-generation restart case in
+`local-staff/staff-restart-adapter.test.mjs`, fails.
 
-Running the joined workflow still requires reviewed native persistence bindings,
-trusted synthetic scenario configuration and local runtime admission. The server
-exposes `startBoundLocalStaffApplication(bindings, options)` for this composition.
-Bindings supply a native pool, trusted session-to-tenant and scenario resolvers,
-a whole-second clock, and explicit synthetic local object-store options. The
-server composes the native service and adapter factories; SDK construction stays
-inside the adapter. Startup also requires an explicit assigned loopback port,
-server-selected synthetic session and built asset directory. There is no
-in-memory persistence fallback. Do not run the server library directly and
-interpret a successful exit as a running app.
+`pnpm local:staff --config <target.json>` starts PostgreSQL and MinIO through
+`compose.yaml` and `compose.staff-local.yaml`, applies the migrations and synthetic seeds,
+activates the journey capabilities in that database only and starts the staff server on
+loopback. It is built for the author's own machines: it refuses to run without a local
+port-ledger claim, a pinned target file and pinned tool paths, it needs Docker, and it
+never removes a container or volume.
 
-### Explicit local staff target
+## Status and limits
 
-Run `pnpm local:staff --config <absolute-target.json> --wrong-signer` with the
-pinned installed tools. First claim a fresh `ph` slot through agent-ports with
-`db,sim,web,console,signer` services and the actual owner's callsign. The launcher
-checks the machine ledger, exact current session, ownership, loopback ports,
-retained resource labels and subnet overlap. Legacy targets refuse.
-The operator must install the current admission projection at
-`C:/SoftwareFactory/admissions/practicehub/current.json`. It binds this checkout
-and admitted builder sessions to their actual callsigns; target JSON cannot
-choose that authority or borrow a different seat's owner. Missing admission refuses.
-
-Keep the target JSON and receipts in a task-owned private directory outside this
-public repository. The JSON requires `schema: 1`, `synthetic: true`, `sessionId`
-(exact current `CODEX_THREAD_ID`), `instance` (claimed slot), `owner` (callsign),
-`sourceRoot` (this checkout), `runtimeDir` (existing private directory),
-`maxRunSeconds` (30–1800), and `subnet` (an inspected nonoverlapping private /28).
-The `tools` object requires absolute installed paths for `docker`, `compose`
-(the standalone Compose executable), `python`, `portsScript` (canonical
-agent-ports script), and `pnpm` (pnpm 11.9.0's `bin/pnpm.cjs`).
-The `sourcePins` object maps repository-relative paths to approved SHA256 hashes:
-`package.json`, `pnpm-lock.yaml`, both Compose files, all module migration SQL,
-and SQL under `infra/postgres/`, including the complete seed batch and capability
-activation. Missing or changed inputs refuse before install, Compose or SQL effects.
-
-The normal command installs no dependencies and pulls no images. Explicit
-`--install` performs an offline frozen-lockfile install with lifecycle scripts
-disabled into a task-owned store. Adding `--fetch-dependencies` explicitly allows
-that install to fetch locked packages. Install the exact two image digests from
-`compose.yaml` through controlled dependency setup first. The launcher uses
-`--pull never --no-build --no-recreate` and a finite startup wait.
-
-It builds web/server/local tools, applies journaled migrations and synthetic seeds,
-then starts the app on its assigned loopback port. The configured deadline or an
-interrupt stops the launcher's own app handles. PostgreSQL and object storage
-retain data and keep running. Stop only the exact owned Compose project; preserve
-failed data and never use `down --volumes` to clear a failure. A bridge network
-does not provide no-egress containment. Running this command does not establish
-production, real-identity, provider, legal-signature or backup/restore qualification.
-
-The page uses same-origin HTTP operations for intake, document filing and simulated
-signing, then reads the work queue and audit. It labels synthetic/simulated state;
-the signing simulator establishes no legal signature or vendor approval. Tenant,
-session, consent, identity and version decisions belong to the real service.
-The served browser journey in `apps/web/e2e/staff-journey.test.ts` requires an
-explicit admitted `PH_STAFF_JOURNEY_URL` and has no automatic server or API doubles.
-Persistence, restart/read-back, tenant isolation and the joined browser workflow
-remain unverified until the real bindings and local runtime are admitted.
-
-## Status
-
-Early and actively developed. No release and no support guarantees yet.
+- The staff journey was reviewed and accepted on a local working copy in November 2026,
+  where 62 database checks and eight browser cases passed against a synthetic
+  PostgreSQL and MinIO stack. The work merged after that review (the activation console,
+  the member portal intake and the launcher changes) was committed as a working-tree
+  checkpoint and has not been reviewed the same way.
+- The database-backed tests (`*.db.test.ts`), the browser tests in `apps/web/e2e/` and
+  `pnpm local:staff` were **not** run on this published tree.
+- Nothing has been deployed. Production hosting, real vendor integrations, real patient
+  data, backup and restore, and the full practice test suite are unverified.
+- Simulated signing has no legal effect and gives no real-person identity assurance.
+- Requirements, planning documents and private tooling are kept out of this repository,
+  so the private verification gates in `pnpm verify` do not run from a fresh clone.
+- Many modules are implemented against simulators and doubles only. Treat the presence of
+  a module as implementation breadth, not as a passing end-to-end feature.
 
 ## License
 
-No license has been chosen yet — all rights reserved. Please do not reuse
-without permission.
+No license has been chosen yet; all rights reserved. Please do not reuse without
+permission.
