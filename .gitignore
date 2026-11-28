@@ -17,6 +17,8 @@ coverage/
 .DS_Store
 Thumbs.db
 infra/runtime/
+playwright-report/
+test-results/
 
 # --- Private working material ---
 # Present on disk for local development; deliberately NOT tracked and never
