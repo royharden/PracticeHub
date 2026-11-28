@@ -5,6 +5,7 @@ import {
   recordMessage,
   sendAccountableMessage,
   type AccountableMessagePorts,
+  type ConsentAttemptScope,
   type Thread,
 } from '@practicehub/comms';
 import { TwilioSimClient, type HttpTransport } from '@practicehub/cpaas-twilio';
@@ -20,6 +21,25 @@ import type { LoopBinding, OwnedException, ProductObservation } from '../harness
 import type { KillPoint } from '../manifest.js';
 
 const occurredAt = '2026-09-12T15:00:00.000Z';
+
+/** The opt-in the worker's snapshot holds. A reader may return something else later. */
+const standingOptIn: ConsentStateRow = {
+  tenantId: 'northwind-synthetic',
+  personRef: 'wp033-person-1',
+  scopeKey: 'communication|channel=sms|purpose=treatment',
+  scopeType: 'communication',
+  channel: 'sms',
+  purpose: 'treatment',
+  currentState: 'opted_in',
+  effectiveAt: occurredAt,
+  lastEventId: 'wp033-consent-1',
+  quietHoursTz: 'UTC',
+  jurisdiction: 'virtual',
+  synthetic: true,
+};
+
+/** Reads the current consent row at the send attempt. */
+export type CommsLoopConsentReader = (scope: ConsentAttemptScope) => ConsentStateRow | null;
 
 class EngineTransport implements HttpTransport {
   public readonly responses: RailResponse[] = [];
@@ -65,10 +85,16 @@ export class CommsLoopBinding implements LoopBinding {
   #transitionCount = 0;
   #terminalRegression = false;
   #dispatchAttempts = 0;
+  #consentRefusalRef: string | undefined;
 
+  /**
+   * `readConsent` is what the send reads at the attempt. It defaults to the standing opt-in;
+   * a test passes its own reader to revoke consent between a dispatch and a recovery.
+   */
   public constructor(
     private readonly engine: VendorSimEngine,
     private readonly applicationKey: string,
+    private readonly readConsent: CommsLoopConsentReader = () => standingOptIn,
   ) {
     this.#transport = new EngineTransport(engine);
     this.#client = new TwilioSimClient(this.#transport);
@@ -93,7 +119,10 @@ export class CommsLoopBinding implements LoopBinding {
       payloadRef: 'payload:wp033-message-1',
       occurredAt,
     });
-    if (outcome.rail === null) throw new Error('WP033_COMMS_CONSENT_UNEXPECTEDLY_DENIED');
+    if (outcome.rail === null) {
+      await this.recordRefusal(outcome.consent.auditInput.correlationRef);
+      return;
+    }
     this.#thread = recordMessage(this.#thread, {
       messageId: this.applicationKey,
       direction: 'outbound',
@@ -145,9 +174,17 @@ export class CommsLoopBinding implements LoopBinding {
     const assigned = this.#taskEvents.find((event) => event.eventType === 'assigned');
     const timer = this.#taskEvents.find((event) => event.eventType === 'timer_started');
     return {
-      state: message?.deliveryState ?? 'not-dispatched',
+      state:
+        message?.deliveryState ??
+        (this.#consentRefusalRef === undefined ? 'not-dispatched' : 'consent-refused'),
       transitionCount: this.#transitionCount,
-      evidenceRefs: [...this.#receiptEvidence, ...this.#exceptionEvidence],
+      evidenceRefs: [
+        ...(this.#consentRefusalRef === undefined
+          ? []
+          : [`consent-audit:${this.#consentRefusalRef}`]),
+        ...this.#receiptEvidence,
+        ...this.#exceptionEvidence,
+      ],
       ...(this.#ownedException === undefined ? {} : { ownedException: this.#ownedException }),
       correlationExact:
         this.#thread.tenantId === 'northwind-synthetic' &&
@@ -182,8 +219,9 @@ export class CommsLoopBinding implements LoopBinding {
         this.#consentAudits.push(audit.correlationRef);
         return Promise.resolve();
       },
-      // The synthetic ledger holds one unchanging opt-in; the send re-reads it at the attempt.
-      readConsentAtAttempt: () => Promise.resolve(this.consentState().state),
+      readConsentAtAttempt: (scope) => Promise.resolve(this.readConsent(scope)),
+      // The synthetic loop has one fixed instant.
+      now: () => occurredAt,
       appendTaskEventsOnce: (tenantId, idempotencyKey, events) => {
         if (tenantId !== this.#thread.tenantId) throw new Error('WP033_COMMS_TASK_TENANT_MISMATCH');
         if (!this.#taskEventKeys.has(idempotencyKey)) {
@@ -195,21 +233,38 @@ export class CommsLoopBinding implements LoopBinding {
     };
   }
 
+  /**
+   * Consent was refused at the send: a recorded no-send outcome, with the consent audit as
+   * its evidence, never an exception. When an earlier dispatch already made a provider
+   * effect before the process died, that message did go out before the refusal: it is
+   * recorded as unknown and held for a named owner until its receipt settles it.
+   */
+  private async recordRefusal(auditRef: string): Promise<void> {
+    this.#consentRefusalRef = auditRef;
+    const effect = this.engine.snapshot().effects[0];
+    const recorded = this.#thread.messages.some(
+      (candidate) => candidate.messageId === this.applicationKey,
+    );
+    if (effect === undefined || recorded) return;
+    this.#thread = recordMessage(this.#thread, {
+      messageId: this.applicationKey,
+      direction: 'outbound',
+      contentRef: 'payload:wp033-message-1',
+      occurredAt,
+      vendorEventKey: `vendor-${this.applicationKey}`,
+      effectKey: effect.effectKey,
+      deliveryState: 'unknown',
+      holding: false,
+    });
+    await this.holdUnknown('CPaaS_EFFECT_BEFORE_CONSENT_REFUSAL');
+    // Kept after the receipt clears the exception, so "delivered" next to a refusal audit
+    // still says why.
+    this.#exceptionEvidence.push('exception:CPaaS_EFFECT_BEFORE_CONSENT_REFUSAL');
+  }
+
+  /** The worker's request: its snapshot is the standing opt-in, taken before any dispatch. */
   private consentState() {
-    const state: ConsentStateRow = {
-      tenantId: 'northwind-synthetic',
-      personRef: 'wp033-person-1',
-      scopeKey: 'communication|channel=sms|purpose=treatment',
-      scopeType: 'communication',
-      channel: 'sms',
-      purpose: 'treatment',
-      currentState: 'opted_in',
-      effectiveAt: occurredAt,
-      lastEventId: 'wp033-consent-1',
-      quietHoursTz: 'UTC',
-      jurisdiction: 'virtual',
-      synthetic: true,
-    };
+    const state = standingOptIn;
     return {
       tenantId: state.tenantId,
       personRef: state.personRef,
@@ -313,6 +368,7 @@ export async function runCommsConsentDenialProbe(): Promise<{
         return Promise.resolve();
       },
       readConsentAtAttempt: () => Promise.resolve(null),
+      now: () => occurredAt,
       appendTaskEventsOnce: () => Promise.resolve(),
     },
     {
