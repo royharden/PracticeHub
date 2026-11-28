@@ -38,6 +38,7 @@ importers:
 
   adapters/athena: {}
 
+  adapters/cpaas-b: {}
 
   adapters/cpaas-twilio:
     devDependencies:
@@ -281,6 +282,9 @@ importers:
         specifier: workspace:*
         version: link:../events
     devDependencies:
+      '@practicehub/cpaas-b':
+        specifier: workspace:*
+        version: link:../../adapters/cpaas-b
       '@types/pg':
         specifier: 8.16.0
         version: 8.16.0

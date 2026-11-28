@@ -18,6 +18,7 @@
     "@practicehub/events": "workspace:*"
   },
   "devDependencies": {
+    "@practicehub/cpaas-b": "workspace:*",
     "@types/pg": "8.16.0",
     "pg": "8.16.3"
   }
