@@ -26,5 +26,9 @@ export default defineConfig({
       },
     ],
   },
-  test: { include: ['src/**/*.test.ts'] },
+  // Database suites need a prepared database: `test:db` (vitest.db.config.ts) runs them.
+  test: {
+    include: ['src/**/*.test.ts'],
+    exclude: ['**/*.db.test.ts', 'dist/**', 'node_modules/**'],
+  },
 });
