@@ -255,6 +255,21 @@
       "path": "modules/documents/migrations/0075-documents-esign-request-id.sql",
       "sha256": "33f743da9ad99bf3cd833d1fce35b5d8ffe6c1f637d75a7c21ad4bf394f0bbdf",
       "bytes": 882
+    },
+    {
+      "path": "modules/scheduling/migrations/0076-scheduling-base.sql",
+      "sha256": "79ff7744d3427e6ac83c5318f675dba85b651564100798925581f1c8e6499415",
+      "bytes": 27679
+    },
+    {
+      "path": "modules/scheduling/migrations/0077-scheduling-inc2.sql",
+      "sha256": "584f764d74e0f5f748851ff6e5e0bded8e7724318470c4312db9c817ecc1cc73",
+      "bytes": 3385
+    },
+    {
+      "path": "modules/comms/migrations/0078-thread-v2.sql",
+      "sha256": "cb21a1b65109e085d7a2092b86798cf40c294622353108b027a1f287e72ca11f",
+      "bytes": 10903
     }
   ]
 }

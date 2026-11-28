@@ -5,8 +5,8 @@ export interface MigrationPin {
   readonly bytes: number;
 }
 
-/** The name is historical. The approved snapshot holds 51 entries, including 0075. */
-const approvedCount = 51;
+/** The name is historical. The approved snapshot holds 54 entries: 0075, both scheduling migrations and comms 0078. */
+const approvedCount = 54;
 
 /** Compare the whole ordered snapshot. Never filter unexpected discovery or repin at runtime. */
 export function assertCurrent50(

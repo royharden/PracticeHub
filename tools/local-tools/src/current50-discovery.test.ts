@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { localSeedPaths } from './cli.js';
 import { discoverMigrations } from './migrations.js';
 import { assertCurrent50, type MigrationPin } from './current50-discovery.js';
 
@@ -55,7 +56,11 @@ describe('additive current50 discovery proposal - offline only', () => {
       '\n];',
     )[0] as string;
     const pins = [...block.matchAll(/path: '([^']+)',\s+sha256: '([^']+)',\s+bytes: (\d+)/g)].map(
-      ([, path, sha256, count]) => ({ path, sha256, bytes: Number(count) }),
+      ([, path, sha256, count]) => ({
+        path,
+        sha256,
+        bytes: Number(count),
+      }),
     );
     expect(pins).toEqual(historical);
     expect(pins).toHaveLength(49);
@@ -63,7 +68,9 @@ describe('additive current50 discovery proposal - offline only', () => {
 
   it('accounts for voice and 0075 while preserving all restored historical49 byte tuples', () => {
     // what_bug_this_catches: silently retaining the four superseded dirty SQL tuples after authorized restoration.
-    expect(snapshot.filter((pin) => !historical.some((old) => old.path === pin.path))).toEqual([
+    expect(
+      snapshot.slice(0, 51).filter((pin) => !historical.some((old) => old.path === pin.path)),
+    ).toEqual([
       {
         path: 'modules/voice/migrations/0035-voice.sql',
         sha256: 'fad0acf665a8367ee86a2725b6e05365704ae7a77bb83b7b4394ea6c054e8c37',
@@ -92,7 +99,27 @@ describe('additive current50 discovery proposal - offline only', () => {
     expect(snapshot[50]?.path).toBe(
       'modules/documents/migrations/0075-documents-esign-request-id.sql',
     );
-    expect(snapshot).toHaveLength(51);
+    expect(snapshot[53]?.path).toBe('modules/comms/migrations/0078-thread-v2.sql');
+    expect(snapshot).toHaveLength(54);
+  });
+
+  it('appends both scheduling forward files byte-for-byte and seeds after tenancy', () => {
+    const legacy = ['0032-scheduling', '0034-scheduling-inc2'];
+    const tail = snapshot.slice(51, 53);
+    expect(tail.map((pin) => pin.path)).toEqual([
+      'modules/scheduling/migrations/0076-scheduling-base.sql',
+      'modules/scheduling/migrations/0077-scheduling-inc2.sql',
+    ]);
+    for (const [index, pin] of tail.entries()) {
+      expect(readFileSync(`${root}/${pin.path}`)).toEqual(
+        readFileSync(`${root}/infra/postgres/migrations/${legacy[index]}.sql`),
+      );
+    }
+    const scheduling = 'infra/postgres/seed/031-scheduling-seed.sql';
+    const tenancy = localSeedPaths.indexOf('infra/postgres/seed/003-tenancy-seed.sql');
+    expect(tenancy).toBeGreaterThanOrEqual(0);
+    expect(localSeedPaths.filter((path) => path === scheduling)).toHaveLength(1);
+    expect(localSeedPaths.indexOf(scheduling)).toBeGreaterThan(tenancy);
   });
 
   it('refuses the historical49 discovery shape', () => {
@@ -121,7 +148,10 @@ describe('additive current50 discovery proposal - offline only', () => {
       assertCurrent50(
         [
           ...clone(),
-          { ...(snapshot[0] as MigrationPin), path: 'modules/voice/migrations/0099-extra.sql' },
+          {
+            ...(snapshot[0] as MigrationPin),
+            path: 'modules/voice/migrations/0099-extra.sql',
+          },
         ],
         snapshot,
       ),

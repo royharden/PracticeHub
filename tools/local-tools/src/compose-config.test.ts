@@ -263,12 +263,14 @@ function fixture() {
     '019-vendor-registry',
     '020-synthgen-corpus',
     '021-threads',
+    '030-comms-v2',
     '022-paid-service-loop',
     '024-ai-gateway',
     '025-portal-intake',
     '027-analytics',
     '028-migration',
     '029-breach-case',
+    '031-scheduling',
   ];
   for (const name of seedNames)
     writeFileSync(join(root, `infra/postgres/seed/${name}-seed.sql`), `SELECT '${name}';`);
@@ -755,7 +757,8 @@ it('admits expanded JSON with no indirect inputs', async () => {
   const f = fixture();
   expect(() => verifyResolvedLaneConfiguration(f.lane, f.configText)).not.toThrow();
   await createLocalCli(f.transport, undefined, undefined, f.options).main(['seed']);
-  expect(f.execute).toHaveBeenCalledTimes(28);
+  // One migration, init 002 and the 28 seeds in localSeedPaths.
+  expect(f.execute).toHaveBeenCalledTimes(30);
 });
 it.each([
   String.raw`SELECT 1; \connect foreign`,
@@ -782,7 +785,8 @@ it.each([
 });
 it('preserves seed SET/transaction, quoted backslashes, dollar bodies and comments', async () => {
   const f = fixture();
-  const path = 'infra/postgres/seed/029-breach-case-seed.sql';
+  // The last seed in localSeedPaths, so its SQL is the final execute call.
+  const path = 'infra/postgres/seed/031-scheduling-seed.sql';
   const sql = String.raw`SET standard_conforming_strings=on; BEGIN; SELECT '\connect', E'\\i', 1::int; DO $body$ BEGIN RAISE NOTICE '\!'; END $body$; /* \connect */ -- \i
 COMMIT;`;
   writeFileSync(join(f.root, path), sql);

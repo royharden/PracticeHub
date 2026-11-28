@@ -20,7 +20,7 @@ vi.mock('node:fs', async (original) => {
       const path = String(args[0]).replaceAll('\\', '/');
       if (path.includes('/infra/postgres/') && path.endsWith('.sql')) {
         state.reads.push(path);
-        if (path.endsWith('/029-breach-case-seed.sql')) {
+        if (path.endsWith('/031-scheduling-seed.sql')) {
           if (state.missingLast) throw new Error('synthetic missing last seed');
           if (state.badLast) return String.raw`SELECT 1; \connect foreign`;
         }
@@ -76,7 +76,7 @@ it('refuses an invalid final seed before even the first Docker discovery command
     /psql/,
   );
   expect(processCall.mock.calls.length).toBe(0);
-  expect(state.reads.at(-1)).toMatch(/029-breach-case-seed.sql$/);
+  expect(state.reads.at(-1)).toMatch(/031-scheduling-seed.sql$/);
 });
 it('refuses a missing final seed before any command or SQL', async () => {
   state.missingLast = true;
@@ -101,7 +101,7 @@ it('validates the entire healthy batch but refuses bare-port replay before disco
   await expect(createLocalCli(processCall).main(['seed', '127.0.0.1:21712'])).rejects.toThrow(
     /supervised journal replay.*authoritative command\/cleanup horizon/,
   );
-  expect(state.reads.at(-1)).toMatch(/029-breach-case-seed.sql$/);
+  expect(state.reads.at(-1)).toMatch(/031-scheduling-seed.sql$/);
   expect(processCall).not.toHaveBeenCalled();
 });
 it('refuses loopback teardown explicitly before source reads or commands', async () => {

@@ -24,6 +24,34 @@ const appConfig = {
   password: 'practicehub_app_synthetic_local',
 };
 
+// Set this nonsecret binding only for the already-prepared synthetic target.
+function preparedAppConfig(raw: string) {
+  const binding: unknown = JSON.parse(raw);
+  if (
+    !binding ||
+    typeof binding !== 'object' ||
+    !('host' in binding) ||
+    binding.host !== '127.0.0.1' ||
+    !('port' in binding) ||
+    typeof binding.port !== 'number' ||
+    !Number.isInteger(binding.port) ||
+    binding.port < 1 ||
+    binding.port > 65535 ||
+    !('database' in binding) ||
+    binding.database !== 'practicehub' ||
+    !('user' in binding) ||
+    binding.user !== 'practicehub_app'
+  ) {
+    throw new Error('Expected explicit loopback scheduling app binding');
+  }
+  return {
+    ...appConfig,
+    host: binding.host,
+    port: binding.port,
+    database: binding.database,
+  };
+}
+
 let owner: Client;
 let app: Client;
 
@@ -47,10 +75,15 @@ async function migrate(): Promise<void> {
 
 describe('WP-040 increment 2 app-role write path', () => {
   beforeAll(async () => {
-    owner = new Client(ownerConfig);
-    await owner.connect();
-    await migrate();
-    app = new Client(appConfig);
+    const binding = process.env['PRACTICEHUB_SCHEDULING_PREPARED_APP'];
+    if (binding === undefined) {
+      owner = new Client(ownerConfig);
+      await owner.connect();
+      await migrate();
+      app = new Client(appConfig);
+    } else {
+      app = new Client(preparedAppConfig(binding));
+    }
     await app.connect();
   }, 60_000);
 
@@ -65,6 +98,12 @@ describe('WP-040 increment 2 app-role write path', () => {
     try {
       await app.query(tenantBindingSql('northwind-synthetic'));
       await app.query(`SET LOCAL ROLE ${APP_ROLE_WRITE_PATH.role}`);
+      const seeded = await app.query(
+        `SELECT current_user AS role, session_user AS login FROM sched.resource
+         WHERE tenant_id = $1 AND resource_id = $2 AND active AND synthetic`,
+        ['northwind-synthetic', 'provider-synthetic-1'],
+      );
+      expect(seeded.rows).toEqual([{ role: 'module_scheduling', login: 'practicehub_app' }]);
       const result = await app.query('SELECT sched.lock_reservation_subjects($1, $2::jsonb)', [
         'northwind-synthetic',
         JSON.stringify([{ kind: 'provider', id: 'provider-synthetic-1' }]),
