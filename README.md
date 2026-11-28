@@ -44,6 +44,13 @@ Main pieces: `apps/server/src/staff-journey.ts`, `apps/server/src/http.ts`,
 `modules/identity/src/auth-session-store.ts`, `modules/documents/src/document-history-store.ts`,
 `modules/documents/src/durable-blob-session.ts` and `adapters/minio/src/blob-store.ts`.
 
+Around that journey the tree also carries a synthetic activation console for an
+administrator (`apps/server/src/activation-console-synthetic*.ts`), a member portal intake
+with its own member session (`apps/server/src/portal-intake-synthetic-http.ts`,
+`apps/web/src/portal-intake/`), stricter intake-recovery handling on the staff page, and a
+local launcher with restart supervision (`tools/scripts/local-staff.mjs` and
+`tools/scripts/local-staff/`).
+
 ## Build and test
 
 Requires Node 24.18.0 (`.nvmrc`) and pnpm 11.9.0.
@@ -51,27 +58,38 @@ Requires Node 24.18.0 (`.nvmrc`) and pnpm 11.9.0.
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm local:staff:build        # builds the web assets and the staff server bundle
-pnpm --filter @practicehub/server exec vitest run src/staff-journey.test.ts src/http.test.ts src/staff-main.test.ts
-pnpm --filter @practicehub/web exec vitest run --exclude "e2e/**" src/staff
+pnpm typecheck
+pnpm --filter @practicehub/server exec vitest run
+pnpm --filter @practicehub/web exec vitest run --exclude "e2e/**"
 ```
 
-On November 27, 2026 these commands were run on this exact tree: the build succeeded,
-the three server test files passed 74 of 74 tests, the three staff page test files passed
-34 of 34, and the workspace typecheck of the nine changed packages passed.
+On November 28, 2026 this tree was checked on Windows with those tools. The install and
+the build succeeded and the workspace typecheck passed (102 of 102 tasks). The unit tests
+of the 14 packages changed by the latest work were run with the database tests excluded:
+3,544 passed and 7 were skipped, among them 111 server, 258 web, 461 documents, 538
+platform-core and 841 identity tests (`@practicehub/local-tools` needs `pnpm --filter
+@practicehub/local-tools run build` first). Two known failures remain.
+`modules/load-replay/src/replay-payload-corpus.test.ts` cannot load in a clone because it
+reads a verification oracle kept in the private documents, and one of the 75 launcher
+tests under `tools/scripts/` (`node --test`), the two-generation restart case in
+`local-staff/staff-restart-adapter.test.mjs`, fails.
 
-`pnpm local:staff` goes further. It starts PostgreSQL and MinIO on fixed loopback ports
-through `compose.yaml` and `compose.staff-local.yaml`, applies the migrations and
-synthetic seeds, activates the journey capabilities in that database only and starts
-the staff server on `127.0.0.1:20147`. It needs Docker and never removes a container or
-volume.
+`pnpm local:staff --config <target.json>` starts PostgreSQL and MinIO through
+`compose.yaml` and `compose.staff-local.yaml`, applies the migrations and synthetic seeds,
+activates the journey capabilities in that database only and starts the staff server on
+loopback. It is built for the author's own machines: it refuses to run without a local
+port-ledger claim, a pinned target file and pinned tool paths, it needs Docker, and it
+never removes a container or volume.
 
 ## Status and limits
 
 - The staff journey was reviewed and accepted on a local working copy in November 2026,
   where 62 database checks and eight browser cases passed against a synthetic
-  PostgreSQL and MinIO stack. That run used a larger working tree than this snapshot.
-  The database-backed tests (`*.db.test.ts`), the browser tests in `apps/web/e2e/` and
-  `pnpm local:staff` were **not** re-run on this published tree.
+  PostgreSQL and MinIO stack. The work merged after that review (the activation console,
+  the member portal intake and the launcher changes) was committed as a working-tree
+  checkpoint and has not been reviewed the same way.
+- The database-backed tests (`*.db.test.ts`), the browser tests in `apps/web/e2e/` and
+  `pnpm local:staff` were **not** run on this published tree.
 - Nothing has been deployed. Production hosting, real vendor integrations, real patient
   data, backup and restore, and the full practice test suite are unverified.
 - Simulated signing has no legal effect and gives no real-person identity assurance.
