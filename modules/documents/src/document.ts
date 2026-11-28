@@ -542,15 +542,73 @@ export interface DocumentAuditInput {
 /**
  * The access-stream audit input for a filing decision (allow or deny map
  * identically — a denied filing must be recordable, the audit-store precedent).
- * subjectRef is the matched person; detail carries the document id and content
- * hash as refs — never a raw value.
+ * The caller supplies the authoritative event log, including the actual filed
+ * event. Receipt metadata stays on the received event; its original hash and
+ * partition tags are carried into the audit without enriching the filed event.
+ * Missing, inconsistent, or foreign receipt/filed anchors fail closed. A folded
+ * row alone is not accepted because it cannot establish filed-event identity.
  */
 export function documentFiledAuditInput(
   event: DocumentEvent,
   decision: 'allow' | 'deny',
+  log: readonly DocumentEvent[],
 ): DocumentAuditInput {
-  if (event.eventType !== 'filed') {
+  assertAuditEventIdentity(event);
+  if (event.eventType !== 'filed' || event.resultingStatus !== 'filed') {
     throw new DocumentError('only a filed event yields a filing audit input');
+  }
+  if (decision !== 'allow' && decision !== 'deny') {
+    throw new DocumentError('a filing audit decision must be allow or deny');
+  }
+  if (!Array.isArray(log)) {
+    throw new DocumentError('a filing audit requires the authoritative document log');
+  }
+  assertReceiptOnlyMetadata(event);
+  let validated: readonly DocumentEvent[] = [];
+  let receipt: DocumentEvent | undefined;
+  let filed: DocumentEvent | undefined;
+  const seenIds = new Set<string>();
+  const events: readonly DocumentEvent[] = log;
+  for (const entry of events) {
+    if (entry === null || typeof entry !== 'object') {
+      throw new DocumentError('a filing audit requires document events');
+    }
+    if (entry.tenantId !== event.tenantId || entry.documentId !== event.documentId) continue;
+    assertAuditEventIdentity(entry);
+    if (seenIds.has(entry.documentEventId)) {
+      throw new DocumentError('a filing audit requires unique document event identities');
+    }
+    seenIds.add(entry.documentEventId);
+    if (entry.resultingStatus !== statusForEventType[entry.eventType]) {
+      throw new DocumentError('a filing audit requires consistent event status');
+    }
+    assertReceiptOnlyMetadata(entry);
+    validated = appendDocumentEvent(validated, entry).log;
+    if (entry.eventType === 'received') receipt = entry;
+    if (entry.documentEventId === event.documentEventId) filed = entry;
+  }
+  const identityFields = [
+    'documentEventId',
+    'tenantId',
+    'documentId',
+    'eventType',
+    'resultingStatus',
+    'actorRef',
+    'occurredAt',
+    'matchedPersonRef',
+    'evidenceRef',
+    'synthetic',
+  ] as const;
+  if (filed === undefined || !identityFields.every((key) => event[key] === filed[key])) {
+    throw new DocumentError('a filing audit must identify the actual filed event in the log');
+  }
+  const contentHash = receipt?.contentHash;
+  if (
+    typeof contentHash !== 'string' ||
+    !sha256Pattern.test(contentHash) ||
+    receipt?.blobRef !== blobRefFor(contentHash)
+  ) {
+    throw new DocumentError('a filing audit requires the original received integrity anchor');
   }
   return {
     tenantId: event.tenantId,
@@ -563,11 +621,63 @@ export function documentFiledAuditInput(
     reason: 'operations',
     detail: {
       'document-id': event.documentId,
-      'content-hash': event.contentHash ?? 'blob:unknown',
+      'content-hash': contentHash,
     },
-    ...(event.partitionTags !== undefined ? { partitionTags: event.partitionTags } : {}),
+    ...(receipt.partitionTags !== undefined ? { partitionTags: [...receipt.partitionTags] } : {}),
     synthetic: true,
   };
+}
+
+/** Runtime boundary checks also protect callers receiving serialized events. */
+function assertAuditEventIdentity(event: DocumentEvent): void {
+  if (
+    event === null ||
+    typeof event !== 'object' ||
+    event.synthetic !== true ||
+    !documentEventTypes.includes(event.eventType)
+  ) {
+    throw new DocumentError('a filing audit requires a synthetic document event');
+  }
+  for (const key of ['documentEventId', 'tenantId', 'documentId'] as const) {
+    if (typeof event[key] !== 'string') throw new DocumentError('invalid filing audit identity');
+    assertId(event[key], key);
+  }
+  if (typeof event.actorRef !== 'string' || typeof event.occurredAt !== 'string') {
+    throw new DocumentError('invalid filing audit actor or instant');
+  }
+  assertRef(event.actorRef, 'actorRef');
+  assertInstant(event.occurredAt, 'occurredAt');
+  if (event.eventType === 'filed') {
+    if (typeof event.matchedPersonRef !== 'string' || typeof event.evidenceRef !== 'string') {
+      throw new DocumentError('a filing audit requires the matched person and filing evidence');
+    }
+    assertRef(event.matchedPersonRef, 'matchedPersonRef');
+    assertRef(event.evidenceRef, 'evidenceRef');
+  }
+  if (
+    event.partitionTags !== undefined &&
+    (!Array.isArray(event.partitionTags) ||
+      event.partitionTags.some((tag) => !partitionTags.includes(tag)))
+  ) {
+    throw new DocumentError('invalid received partition tags');
+  }
+}
+
+function assertReceiptOnlyMetadata(event: DocumentEvent): void {
+  if (
+    event.eventType !== 'received' &&
+    [
+      event.source,
+      event.blobRef,
+      event.contentHash,
+      event.contentBytes,
+      event.mediaType,
+      event.pageCount,
+      event.partitionTags,
+    ].some((value) => value !== undefined)
+  ) {
+    throw new DocumentError('intake integrity metadata belongs only to the received event');
+  }
 }
 
 // ---------------------------------------------------------------------------

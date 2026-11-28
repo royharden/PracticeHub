@@ -284,7 +284,7 @@ describe('receiveDocument + audit + descriptors', () => {
   });
 
   it('a filed event produces an access-stream audit input (allow and deny map alike)', () => {
-    const { event } = appendDocumentEvent(buildReceived(), {
+    const { event, log } = appendDocumentEvent(buildReceived(), {
       documentEventId: 'nde-t-0002',
       tenantId: tenant,
       documentId: 'nd-t-0001',
@@ -295,11 +295,12 @@ describe('receiveDocument + audit + descriptors', () => {
       evidenceRef: 'synthetic-doc-evidence:match',
       synthetic: true,
     });
-    const input = documentFiledAuditInput(event, 'allow');
+    const input = documentFiledAuditInput(event, 'allow', log);
     expect(input.stream).toBe('access');
     expect(input.subjectRef).toBe('np-sam-porter');
     expect(input.decision).toBe('allow');
-    expect(documentFiledAuditInput(event, 'deny').decision).toBe('deny');
+    expect(input.detail['content-hash']).toBe('a'.repeat(64));
+    expect(documentFiledAuditInput(event, 'deny', log).decision).toBe('deny');
   });
 
   it('a quarantined/unmatched document produces a review descriptor over the admin origin', () => {
@@ -320,5 +321,128 @@ describe('receiveDocument + audit + descriptors', () => {
     expect(descriptor.origin).toBe('admin');
     expect(descriptor.subjectRef).toBe('nd-t-0001');
     expect(descriptor.summary).toBe('quarantine-review');
+  });
+});
+
+function auditFixture() {
+  return appendDocumentEvent(buildReceived(), {
+    documentEventId: 'nde-audit-filed',
+    tenantId: tenant,
+    documentId: 'nd-t-0001',
+    eventType: 'filed',
+    actorRef: 'synthetic-staff:clerk',
+    occurredAt: '2026-03-01T10:00:00Z',
+    matchedPersonRef: 'np-sam-porter',
+    evidenceRef: 'synthetic-doc-evidence:match',
+    synthetic: true,
+  });
+}
+
+describe('filed audit receipt and event identity refusals', () => {
+  it('accepts serialized actual events and isolates the matching tenant/document stream', () => {
+    const { event, log } = auditFixture();
+    const foreign = appendDocumentEvent(
+      [],
+      receivedInput({
+        tenantId: 'foreign-synthetic',
+        documentEventId: 'foreign-received',
+        contentHash: 'b'.repeat(64),
+        blobRef: `blob://documents/${'b'.repeat(64)}`,
+      }),
+    ).event;
+    const context = [foreign, ...log];
+    const before = structuredClone({ event, context });
+    const result = documentFiledAuditInput(structuredClone(event), 'deny', context);
+    expect(result.detail['content-hash']).toBe('a'.repeat(64));
+    expect(result.tenantId).toBe(tenant);
+    expect(result.decision).toBe('deny');
+    expect({ event, context }).toEqual(before);
+  });
+
+  it.each([
+    'missing-context',
+    'empty',
+    'no-receipt',
+    'no-filed',
+    'foreign-tenant',
+    'foreign-document',
+    'missing-hash',
+    'invalid-hash',
+    'conflicting-blob',
+    'duplicate-receipt',
+    'duplicate-event-id',
+    'wrong-status',
+    'invalid-tags',
+  ])('refuses %s instead of emitting a content reference', (kind) => {
+    // what_bug_this_catches: foreign, absent or ambiguous receipt metadata must
+    // never produce a successful audit or resurrect the old fallback.
+    const { event, log } = auditFixture();
+    const received = log[0];
+    if (received === undefined) throw new Error('expected receipt');
+    let context: readonly DocumentEvent[] = log;
+    switch (kind) {
+      case 'missing-context':
+        context = undefined as never;
+        break;
+      case 'empty':
+        context = [];
+        break;
+      case 'no-receipt':
+        context = [event];
+        break;
+      case 'no-filed':
+        context = [received];
+        break;
+      case 'foreign-tenant':
+        context = [{ ...received, tenantId: 'foreign-synthetic' }, event];
+        break;
+      case 'foreign-document':
+        context = [{ ...received, documentId: 'another-document' }, event];
+        break;
+      case 'missing-hash': {
+        const { contentHash: omitted, ...withoutHash } = received;
+        void omitted;
+        context = [withoutHash, event];
+        break;
+      }
+      case 'invalid-hash':
+        context = [{ ...received, contentHash: 'invalid' }, event];
+        break;
+      case 'conflicting-blob':
+        context = [{ ...received, blobRef: `blob://documents/${'b'.repeat(64)}` }, event];
+        break;
+      case 'duplicate-receipt':
+        context = [received, { ...received, documentEventId: 'duplicate-receipt' }, event];
+        break;
+      case 'duplicate-event-id':
+        context = [received, event, event];
+        break;
+      case 'wrong-status':
+        context = [received, { ...event, resultingStatus: 'received' }];
+        break;
+      case 'invalid-tags':
+        context = [{ ...received, partitionTags: ['phi'] as never }, event];
+        break;
+    }
+    const before = structuredClone({ event, context });
+    expect(() => documentFiledAuditInput(event, 'allow', context)).toThrow(DocumentError);
+    expect({ event, context }).toEqual(before);
+  });
+
+  it.each([
+    ['event-id', { documentEventId: 'not-the-filed-event' }],
+    ['tenant', { tenantId: 'foreign-synthetic' }],
+    ['document', { documentId: 'another-document' }],
+    ['actor', { actorRef: 'synthetic-staff:other' }],
+    ['time', { occurredAt: '2026-03-01T11:00:00Z' }],
+    ['person', { matchedPersonRef: 'np-someone-else' }],
+    ['evidence', { evidenceRef: 'synthetic-doc-evidence:other' }],
+    ['status', { resultingStatus: 'received' as const }],
+    ['type', { eventType: 'received' as const }],
+    ['receipt-hash-injection', { contentHash: 'a'.repeat(64) }],
+  ])('refuses an event with conflicting %s identity', (_label, overrides) => {
+    const { event, log } = auditFixture();
+    const candidate = { ...event, ...overrides };
+    expect(() => documentFiledAuditInput(candidate, 'allow', log)).toThrow(DocumentError);
   });
 });
