@@ -11,19 +11,13 @@ import {
   type PdpActor,
 } from '@practicehub/identity';
 
-import {
-  buildSectionAuthorityOverlay,
-  definitionBindingHash,
-  overlayContentHash,
-} from '../../../modules/portal-intake/src/accessibility-preferences.js';
-import type {
-  PortalViewRequestV1,
-  SectionAuthorityOverlayRowV1,
-} from '../../../modules/portal-intake/src/accessibility-types.js';
+import type { Queryable } from '../../../modules/events/src/store.js';
+import type { PortalViewRequestV1 } from '../../../modules/portal-intake/src/accessibility-types.js';
 import { collectionConsentEvidenceHash } from '../../../modules/portal-intake/src/intake.js';
 
 import { syntheticPortalIntakeDefinition } from '../../../modules/portal-intake/src/seed-data.js';
 import { createSyntheticPortalIntakeHttp } from './portal-intake-synthetic-http.js';
+import { syntheticOverlay } from './portal-intake-synthetic-presentation.js';
 
 // Shared by the handler test, the local ingress test and the axe check (apps/web/e2e), so all
 // three exercise the HTML this handler really returns. No test-runner import: a mismatch throws,
@@ -39,29 +33,7 @@ const seededGrants: readonly CapabilityGrant[] = [
   ...foldCapabilityEvents(registry, [], syntheticCapabilitySeedV1.events),
 ];
 
-function overlayRows(): readonly SectionAuthorityOverlayRowV1[] {
-  return [
-    ...syntheticPortalIntakeDefinition.fields.map((field) => ({
-      namespace: 'base' as const,
-      fieldKey: field.key,
-      segment:
-        field.visibilitySegment === 'clinical'
-          ? ('clinical-notes' as const)
-          : ['routing-preference', 'location', 'service-interest'].includes(field.key)
-            ? ('scheduling' as const)
-            : ('demographics' as const),
-      actions: ['view', 'edit'] as const,
-    })),
-    {
-      namespace: 'health',
-      fieldKey: 'health-goal',
-      segment: 'clinical-notes',
-      actions: ['view', 'edit'],
-    },
-  ];
-}
-
-function viewRequest(): PortalViewRequestV1 {
+function viewRequest(locale: string): PortalViewRequestV1 {
   const evidence = {
     intakeRef: 'intake-command-001',
     prospectRef: 'prospect-command-001',
@@ -76,25 +48,11 @@ function viewRequest(): PortalViewRequestV1 {
     actorRef: 'synthetic-patient:casey',
     personId: 'np-casey' as never,
   };
-  const rows = overlayRows();
-  const overlayPin = {
-    contractId: 'portal-section-authority-overlay-pin/v1' as const,
-    overlayVersion: 'overlay-v1',
-    definitionBindingHash: definitionBindingHash(syntheticPortalIntakeDefinition, 'overlay-v1'),
-    overlayContentHash: overlayContentHash(rows),
-    evidenceRef: 'synthetic-review:overlay-v1',
-  };
   return {
     intakeRef: evidence.intakeRef,
     prospectRef: evidence.prospectRef,
     definition: syntheticPortalIntakeDefinition,
-    overlay: buildSectionAuthorityOverlay({
-      definition: syntheticPortalIntakeDefinition,
-      overlayVersion: 'overlay-v1',
-      rows,
-      reviewedPin: overlayPin,
-    }),
-    overlayPin,
+    ...syntheticOverlay(),
     collectionConsent: {
       eventId: 'consent-command-001',
       tenantId: 'northwind-synthetic',
@@ -108,8 +66,8 @@ function viewRequest(): PortalViewRequestV1 {
       contractId: 'portal-accessibility-preferences/v1',
       preferenceRef: 'pref-command-001',
       version: 1,
-      spokenLanguage: 'ar',
-      writtenLanguage: 'ar',
+      spokenLanguage: locale,
+      writtenLanguage: locale,
       interpreter: 'preferred',
       communicationFormat: 'large-print',
       accommodations: ['keyboard-only'],
@@ -118,7 +76,7 @@ function viewRequest(): PortalViewRequestV1 {
       recordedBy: 'person:casey',
       synthetic: true,
     },
-    language: { outcome: 'vetted-translation', locale: 'ar', translationVersion: 'catalog-v1' },
+    language: { outcome: 'vetted-translation', locale, translationVersion: 'catalog-v1' },
     authorization: {
       policy: pdpPolicyV1,
       tenantId: 'northwind-synthetic',
@@ -145,10 +103,16 @@ export interface PortalIntakeHarness {
   readonly audits: unknown[][];
   readonly activityUpdates: unknown[][];
   readonly patient: string;
+  /** The modeled database: answers the handler's SQL from the state above. */
+  readonly query: Queryable['query'];
+  /** The opaque member cookie value this harness accepts. */
+  readonly binding: string;
+  readonly seededGrants: readonly CapabilityGrant[];
 }
 
-export function harness(): PortalIntakeHarness {
-  const base = viewRequest();
+/** The locale is the member's written language; it decides the page language and direction. */
+export function harness(locale = 'ar'): PortalIntakeHarness {
+  const base = viewRequest(locale);
   const tenant = base.authorization.tenantId;
   const patient = base.authorization.subjectPersonId;
   const guardian = 'np-guardian' as AuthorityRecord['granteePersonId'];
@@ -202,76 +166,7 @@ export function harness(): PortalIntakeHarness {
       value === 'synthetic-member-binding' ? { tenantId: tenant, sessionId: row.session_id } : null,
     transaction: async (tenantId, operation) => {
       same(tenantId, tenant);
-      return operation({
-        query: async (sql, params = []) => {
-          if (sql.includes('FROM identity.auth_session')) {
-            same(params, [tenant, row.session_id]);
-            return { rows: [row] };
-          }
-          if (sql.startsWith('UPDATE identity.auth_session')) {
-            activityUpdates.push([...params]);
-            return { rows: [], rowCount: 1 };
-          }
-          if (sql.includes('FROM portal_intake.intake_submission')) {
-            same(params, [tenant, base.intakeRef]);
-            return {
-              rows: [
-                {
-                  tenant_id: tenant,
-                  intake_ref: base.intakeRef,
-                  prospect_ref: base.prospectRef,
-                  governed_person_ref: patient,
-                  definition_id: base.definition.definitionId,
-                  definition_version: base.definition.version,
-                  status: 'submitted',
-                  work_item_ref: 'synthetic-item',
-                  response_due_at: at,
-                  submitted_at: at,
-                  last_event_id: 'event-synthetic',
-                  synthetic: true,
-                },
-              ],
-            };
-          }
-          if (sql.includes('FROM portal_intake.intake_event')) {
-            const c = base.collectionConsent;
-            return {
-              rows: [
-                {
-                  tenant_id: tenant,
-                  intake_ref: base.intakeRef,
-                  prospect_ref: base.prospectRef,
-                  event_type: current.consent,
-                  purpose: c.purpose,
-                  quiz_version: c.quizVersion,
-                  notice_version: c.noticeVersion,
-                  embedding_origin: c.embeddingOrigin,
-                  evidence_ref: c.evidenceRef,
-                  evidence_hash: c.evidenceHash,
-                  occurred_at: c.occurredAt,
-                  event_id: c.eventId,
-                  source_event_id: null,
-                  governed_person_ref: null,
-                  synthetic: true,
-                },
-              ],
-            };
-          }
-          if (sql.includes('FROM identity.authority_record')) {
-            same(params, [tenant, guardian, patient]);
-            return { rows: [{ ...current.authority }] };
-          }
-          if (sql.includes('FROM audit_evidence.audit_event')) {
-            const last = audits.at(-1);
-            return { rows: last ? [{ chain_seq: last[22], entry_hash: last[24] }] : [] };
-          }
-          if (sql.includes('INSERT INTO audit_evidence.audit_event')) {
-            audits.push([...params]);
-            return { rows: [], rowCount: 1 };
-          }
-          throw Error('unexpected synthetic SQL: ' + sql);
-        },
-      });
+      return operation({ query });
     },
     loadPresentation: async () => ({
       page: base,
@@ -279,6 +174,78 @@ export function harness(): PortalIntakeHarness {
       grants: seededGrants,
     }),
   });
+  // Declared after its first use above; it runs only once a request arrives.
+  async function query(
+    sql: string,
+    params: readonly unknown[] = [],
+  ): ReturnType<Queryable['query']> {
+    if (sql.includes('FROM identity.auth_session')) {
+      same(params, [tenant, row.session_id]);
+      return { rows: [row] };
+    }
+    if (sql.startsWith('UPDATE identity.auth_session')) {
+      activityUpdates.push([...params]);
+      return { rows: [], rowCount: 1 };
+    }
+    if (sql.includes('FROM portal_intake.intake_submission')) {
+      same(params, [tenant, base.intakeRef]);
+      return {
+        rows: [
+          {
+            tenant_id: tenant,
+            intake_ref: base.intakeRef,
+            prospect_ref: base.prospectRef,
+            governed_person_ref: patient,
+            definition_id: base.definition.definitionId,
+            definition_version: base.definition.version,
+            status: 'submitted',
+            work_item_ref: 'synthetic-item',
+            response_due_at: at,
+            submitted_at: at,
+            last_event_id: 'event-synthetic',
+            synthetic: true,
+          },
+        ],
+      };
+    }
+    if (sql.includes('FROM portal_intake.intake_event')) {
+      const c = base.collectionConsent;
+      return {
+        rows: [
+          {
+            tenant_id: tenant,
+            intake_ref: base.intakeRef,
+            prospect_ref: base.prospectRef,
+            event_type: current.consent,
+            purpose: c.purpose,
+            quiz_version: c.quizVersion,
+            notice_version: c.noticeVersion,
+            embedding_origin: c.embeddingOrigin,
+            evidence_ref: c.evidenceRef,
+            evidence_hash: c.evidenceHash,
+            occurred_at: c.occurredAt,
+            event_id: c.eventId,
+            source_event_id: null,
+            governed_person_ref: null,
+            synthetic: true,
+          },
+        ],
+      };
+    }
+    if (sql.includes('FROM identity.authority_record')) {
+      same(params, [tenant, guardian, patient]);
+      return { rows: [{ ...current.authority }] };
+    }
+    if (sql.includes('FROM audit_evidence.audit_event')) {
+      const last = audits.at(-1);
+      return { rows: last ? [{ chain_seq: last[22], entry_hash: last[24] }] : [] };
+    }
+    if (sql.includes('INSERT INTO audit_evidence.audit_event')) {
+      audits.push([...params]);
+      return { rows: [], rowCount: 1 };
+    }
+    throw Error('unexpected synthetic SQL: ' + sql);
+  }
   function get(cookie = 'ph_member=synthetic-member-binding', subject: string = patient) {
     return handle(
       new Request(origin + '/member/intake?intake=' + base.intakeRef + '&patient=' + subject, {
@@ -286,5 +253,17 @@ export function harness(): PortalIntakeHarness {
       }),
     );
   }
-  return { get, handle, origin, current, row, audits, patient, activityUpdates };
+  return {
+    get,
+    handle,
+    origin,
+    current,
+    row,
+    audits,
+    patient,
+    activityUpdates,
+    query,
+    binding: 'synthetic-member-binding',
+    seededGrants,
+  };
 }

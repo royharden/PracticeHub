@@ -7,6 +7,7 @@ import {
   type TenantPool,
 } from '../../../packages/platform/src/tenant-transaction.js';
 import { startBoundLocalStaffApplication } from './local.js';
+import { isMemberEnrollment, type MemberEnrollment } from './portal-intake-member-enrollment.js';
 import type { NativeStaffJourneyOptions } from './staff-journey.js';
 
 /** Supplied by tools/scripts/local-staff.mjs over stdin; never read from the browser or a file. */
@@ -25,6 +26,8 @@ export interface StaffMainConfig {
     readonly password: string;
   };
   readonly objectStore: SyntheticMinioOptions;
+  /** Optional member portal. Absent: every /member path answers 404 and no member code loads. */
+  readonly member?: MemberEnrollment;
 }
 
 const journeyCapabilities = ['portal.intake', 'documents.intake', 'documents.records'];
@@ -73,6 +76,16 @@ export function parseStaffMainConfig(raw: string): StaffMainConfig {
   }
   if (value['objectStore']['synthetic'] !== true) {
     throw new Error('The staff journey requires synthetic object-store configuration.');
+  }
+  const member = value['member'];
+  // The member cookie must never be, or select, the staff session.
+  if (
+    member !== undefined &&
+    (!isMemberEnrollment(member) ||
+      member.sessionId === value['sessionId'] ||
+      member.binding === value['sessionId'])
+  ) {
+    throw new Error('Invalid member enrollment in the staff journey configuration.');
   }
   return value as unknown as StaffMainConfig;
 }
@@ -161,6 +174,15 @@ export async function startStaffJourney(
   const { createMinioBlobStorage } = await import('../../../adapters/minio/src/blob-store.js');
   createMinioBlobStorage(config.objectStore, config.tenantId);
   const pool = createPool(config.database);
+  const memberIntake = config.member
+    ? (await import('./portal-intake-member-host.js')).createMemberIntakeHandler({
+        origin: `http://127.0.0.1:${config.port}`,
+        tenantId: config.tenantId,
+        member: config.member,
+        pool,
+        now: wholeSecondNow,
+      })
+    : undefined;
   return startBoundLocalStaffApplication(
     {
       pool,
@@ -169,7 +191,12 @@ export async function startStaffJourney(
       now: wholeSecondNow,
       objectStore: config.objectStore,
     },
-    { port: config.port, sessionId: config.sessionId, webRoot: config.webRoot },
+    {
+      port: config.port,
+      sessionId: config.sessionId,
+      webRoot: config.webRoot,
+      ...(memberIntake ? { memberIntake } : {}),
+    },
   );
 }
 
