@@ -55,8 +55,10 @@ function validatedEvents(events: readonly ReplayEvent[]): readonly ReplayEvent[]
       const contract = data('contract');
       const synthetic = data('synthetic');
       if (
-        typeof id !== 'string' || id.trim().length === 0 ||
-        typeof contract !== 'string' || !stressContracts.includes(contract as StressContract) ||
+        typeof id !== 'string' ||
+        id.trim().length === 0 ||
+        typeof contract !== 'string' ||
+        !stressContracts.includes(contract as StressContract) ||
         synthetic !== true
       ) {
         throw new Error();

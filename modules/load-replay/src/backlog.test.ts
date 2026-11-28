@@ -17,7 +17,12 @@ import {
   type DrillRegistryDouble,
   type ReplayEffectPort,
 } from './ports.js';
-import { backlogContracts, LoadReplayRefusal, type BacklogContract, type BacklogEvent } from './types.js';
+import {
+  backlogContracts,
+  LoadReplayRefusal,
+  type BacklogContract,
+  type BacklogEvent,
+} from './types.js';
 import { runVirtualStressTable } from './virtual-stress.js';
 
 const recoveryAtMs = 72 * virtualHourMs;
@@ -114,7 +119,9 @@ describe('WP-122 finite virtual outage and recovery', () => {
     queue.advanceTo(recoveryAtMs + 1);
     queue.flush();
     expect(recorded.attempts).toBe(4);
-    expect(recorded.effects.map((effect) => effect.payload)).toEqual(events.map((event) => event.payload));
+    expect(recorded.effects.map((effect) => effect.payload)).toEqual(
+      events.map((event) => event.payload),
+    );
     expect(recorded.effects.map((effect) => effect.sequence)).toEqual([0, 1, 2]);
     expect(queue.snapshot().pending).toBe(0);
     expect(verifyReplayEffects(events, recorded.effects, recoveryAtMs).duplicateEffects).toBe(0);
@@ -136,7 +143,10 @@ describe('WP-122 finite virtual outage and recovery', () => {
     queue.enqueue([envelope(1)]);
     // what_bug_this_catches: event 0's attempt at 0 must not relax event 1's bound at 100.
     expect(() => queue.flush()).toThrow('acknowledgement');
-    expect(attempts).toEqual([{ sequence: 0, atMs: 0 }, { sequence: 1, atMs: 100 }]);
+    expect(attempts).toEqual([
+      { sequence: 0, atMs: 0 },
+      { sequence: 1, atMs: 100 },
+    ]);
     expect(queue.snapshot()).toMatchObject({
       pending: 1,
       acknowledged: [{ ...envelope(0), appliedAtMs: 0 }],
@@ -207,9 +217,9 @@ describe('WP-122 finite virtual outage and recovery', () => {
     const port = new RecordingReplayEffects();
     const queue = new VirtualReplayBacklog('consent-ledger', port);
     queue.enqueue([envelope(0)]);
-    expect(() => queue.enqueue([envelope(1), { ...envelope(0), payload: 'consent-granted' }])).toThrow(
-      'different content',
-    );
+    expect(() =>
+      queue.enqueue([envelope(1), { ...envelope(0), payload: 'consent-granted' }]),
+    ).toThrow('different content');
     expect(queue.snapshot()).toMatchObject({ offered: 1, unique: 1, pending: 1 });
     queue.setAvailable(true);
     queue.flush();
@@ -247,7 +257,11 @@ describe('WP-122 finite virtual outage and recovery', () => {
         return port.apply(event, now);
       },
     });
-    const event = { ...envelope(0), unchecked: 'x'.repeat(4_096), nested: { value: 'caller-owned' } };
+    const event = {
+      ...envelope(0),
+      unchecked: 'x'.repeat(4_096),
+      nested: { value: 'caller-owned' },
+    };
     queue.enqueue([event]);
     event.nested.value = 'mutated';
     queue.setAvailable(true);
@@ -289,12 +303,12 @@ describe('WP-122 finite virtual outage and recovery', () => {
     const second = { ...envelope(1), appliedAtMs: recoveryAtMs };
     expect(() => verifyReplayEffects(events, [first, first], recoveryAtMs)).toThrow('duplicate');
     expect(() => verifyReplayEffects(events, [second, first], recoveryAtMs)).toThrow('order');
-    expect(() => verifyReplayEffects(events, [first, { ...second, payload: 'altered' }], recoveryAtMs)).toThrow(
-      'payload',
-    );
-    expect(() => verifyReplayEffects(events, [{ ...first, appliedAtMs: 0 }, second], recoveryAtMs)).toThrow(
-      'recovery time',
-    );
+    expect(() =>
+      verifyReplayEffects(events, [first, { ...second, payload: 'altered' }], recoveryAtMs),
+    ).toThrow('payload');
+    expect(() =>
+      verifyReplayEffects(events, [{ ...first, appliedAtMs: 0 }, second], recoveryAtMs),
+    ).toThrow('recovery time');
     expect(() => verifyReplayEffects([], [], 0)).toThrow('nonempty');
   });
 
@@ -326,9 +340,9 @@ describe('WP-122 finite virtual outage and recovery', () => {
       expect(() => queue.enqueue([event])).toThrow(LoadReplayRefusal);
     }
     expect(queue.snapshot()).toMatchObject({ offered: 0, unique: 0, pending: 0 });
-    expect(() => verifyReplayEffects([nonsynthetic], [{ ...nonsynthetic, appliedAtMs: 0 }], 0)).toThrow(
-      'synthetic',
-    );
+    expect(() =>
+      verifyReplayEffects([nonsynthetic], [{ ...nonsynthetic, appliedAtMs: 0 }], 0),
+    ).toThrow('synthetic');
   });
 
   it('bounds duplicate offers while retaining a single pending identity', () => {
@@ -362,7 +376,13 @@ describe('WP-122 finite virtual outage and recovery', () => {
         pending: 0,
         outageDeliveryAttempts: 0,
         replayDeliveryAttempts: 0,
-        proof: { expected: 144, applied: 144, lost: 0, duplicateEffects: 0, payloadAndOrderVerified: true },
+        proof: {
+          expected: 144,
+          applied: 144,
+          lost: 0,
+          duplicateEffects: 0,
+          payloadAndOrderVerified: true,
+        },
       });
     }
     expect(registry.outcomes).toEqual(

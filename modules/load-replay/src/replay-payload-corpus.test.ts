@@ -77,9 +77,14 @@ const observations: Array<{
   readonly actual_effect_log: readonly BacklogEffect[];
 }> = [];
 
-function expectedEffects(testCase: OracleCase, atMs = Number.MAX_SAFE_INTEGER): readonly BacklogEffect[] {
+function expectedEffects(
+  testCase: OracleCase,
+  atMs = Number.MAX_SAFE_INTEGER,
+): readonly BacklogEffect[] {
   return backlogContracts.flatMap((contract) =>
-    (testCase.expected_effects_by_contract[contract] ?? []).filter((effect) => effect.appliedAtMs <= atMs),
+    (testCase.expected_effects_by_contract[contract] ?? []).filter(
+      (effect) => effect.appliedAtMs <= atMs,
+    ),
   );
 }
 
@@ -124,17 +129,22 @@ afterAll(() => {
   if (sink === undefined || sink.trim() === '') return;
   writeFileSync(
     sink,
-    `${JSON.stringify({
-      oracle_version: oracle.oracle_version,
-      oracle_sha256: oracleSha256,
-      capability: 'simulated',
-      real_contract_bindings: 'FWD',
-      expected_cases: oracle.cases.length,
-      completed_case_observations: observations.length,
-      case_observations_complete: observations.length === oracle.cases.length,
-      suite_verdict: 'See actual Vitest report and exit; this observation file does not declare suite success',
-      cases: observations,
-    }, null, 2)}\n`,
+    `${JSON.stringify(
+      {
+        oracle_version: oracle.oracle_version,
+        oracle_sha256: oracleSha256,
+        capability: 'simulated',
+        real_contract_bindings: 'FWD',
+        expected_cases: oracle.cases.length,
+        completed_case_observations: observations.length,
+        case_observations_complete: observations.length === oracle.cases.length,
+        suite_verdict:
+          'See actual Vitest report and exit; this observation file does not declare suite success',
+        cases: observations,
+      },
+      null,
+      2,
+    )}\n`,
     'utf8',
   );
 });
@@ -151,18 +161,28 @@ describe('PKG-03 current-r2 direct-import frozen-oracle consumer', () => {
       'ordered-backlog-2x',
       'empty-backlog',
     ]);
-    expect(oracle.cases.reduce((count, testCase) => count + testCase.expected_unique_identities.length, 0)).toBe(13);
-    expect(oracle.cases.reduce(
-      (count, testCase) => count + testCase.timeline.reduce((offers, phase) => offers + phase.offer_keys.length, 0),
-      0,
-    )).toBe(28);
+    expect(
+      oracle.cases.reduce(
+        (count, testCase) => count + testCase.expected_unique_identities.length,
+        0,
+      ),
+    ).toBe(13);
+    expect(
+      oracle.cases.reduce(
+        (count, testCase) =>
+          count + testCase.timeline.reduce((offers, phase) => offers + phase.offer_keys.length, 0),
+        0,
+      ),
+    ).toBe(28);
   });
 
   it.each(oracle.cases)('consumes every literal phase and effect of $case_id', (testCase) => {
     // One shared effect port is essential: per-contract caches would hide ID-only collisions.
     const port = new RecordingReplayEffects();
     const queues = new Map(
-      backlogContracts.map((contract) => [contract, new VirtualReplayBacklog(contract, port)] as const),
+      backlogContracts.map(
+        (contract) => [contract, new VirtualReplayBacklog(contract, port)] as const,
+      ),
     );
     const phases: PhaseObservation[] = [];
     for (const phase of testCase.timeline) {
@@ -182,7 +202,10 @@ describe('PKG-03 current-r2 direct-import frozen-oracle consumer', () => {
       const checkpoint = {
         unique_effects: port.effects.length,
         pending_unique: snapshots.reduce((count, snapshot) => count + snapshot.pending, 0),
-        duplicate_offers: snapshots.reduce((count, snapshot) => count + snapshot.duplicatesDropped, 0),
+        duplicate_offers: snapshots.reduce(
+          (count, snapshot) => count + snapshot.duplicatesDropped,
+          0,
+        ),
       };
       expect(checkpoint).toEqual(phase.expected_checkpoint);
       assertObservedEffects(testCase, port.effects, phase.atMs);
@@ -197,15 +220,22 @@ describe('PKG-03 current-r2 direct-import frozen-oracle consumer', () => {
     const snapshots = [...queues.values()].map((queue) => queue.snapshot());
     const actualIdentities = effects.map((effect) => identity(effect.contract, effect.id));
     const actualSet = new Set(actualIdentities);
-    const expectedIdentities = testCase.expected_unique_identities.map(([contract, id]) => identity(contract, id));
+    const expectedIdentities = testCase.expected_unique_identities.map(([contract, id]) =>
+      identity(contract, id),
+    );
     const expectedSet = new Set(expectedIdentities);
     const finalCounts: Counts = {
       offers: snapshots.reduce((count, snapshot) => count + snapshot.offered, 0),
-      duplicate_offers: snapshots.reduce((count, snapshot) => count + snapshot.duplicatesDropped, 0),
+      duplicate_offers: snapshots.reduce(
+        (count, snapshot) => count + snapshot.duplicatesDropped,
+        0,
+      ),
       unique_effects: effects.length,
       missing_identities: expectedIdentities.filter((key) => !actualSet.has(key)).length,
-      extra_or_duplicate_effects: actualIdentities.filter((key) => !expectedSet.has(key)).length
-        + actualIdentities.length - actualSet.size,
+      extra_or_duplicate_effects:
+        actualIdentities.filter((key) => !expectedSet.has(key)).length +
+        actualIdentities.length -
+        actualSet.size,
       pending_unique: snapshots.reduce((count, snapshot) => count + snapshot.pending, 0),
     };
     expect([...actualIdentities].sort()).toEqual([...expectedIdentities].sort());
@@ -215,14 +245,19 @@ describe('PKG-03 current-r2 direct-import frozen-oracle consumer', () => {
       testCase.logical_load.baseline_unique_events * testCase.logical_load.load_multiple,
     );
     assertObservedEffects(testCase, effects);
-    observations.push({ case_id: testCase.case_id, phases, final_counts: finalCounts, actual_effect_log: effects });
+    observations.push({
+      case_id: testCase.case_id,
+      phases,
+      final_counts: finalCounts,
+      actual_effect_log: effects,
+    });
   });
 
   it('permits a different global contract order while preserving each contract order', () => {
     const testCase = requireCase('cross-contract-id-collision-2x');
-    const reordered = [...backlogContracts].reverse().flatMap(
-      (contract) => testCase.expected_effects_by_contract[contract] ?? [],
-    );
+    const reordered = [...backlogContracts]
+      .reverse()
+      .flatMap((contract) => testCase.expected_effects_by_contract[contract] ?? []);
     assertObservedEffects(testCase, reordered);
   });
 
@@ -235,7 +270,12 @@ describe('PKG-03 current-r2 direct-import frozen-oracle consumer', () => {
     const testCase = requireCase('cross-contract-id-collision-2x');
     const full = expectedEffects(testCase);
     const first = requireFirst(full);
-    expect(() => assertObservedEffects(testCase, full.map((effect, index) => index === 1 ? first : effect))).toThrow();
+    expect(() =>
+      assertObservedEffects(
+        testCase,
+        full.map((effect, index) => (index === 1 ? first : effect)),
+      ),
+    ).toThrow();
   });
 
   it('rejects wrong payloads with unchanged identity and count', () => {
@@ -248,7 +288,9 @@ describe('PKG-03 current-r2 direct-import frozen-oracle consumer', () => {
 
   it('rejects wrong per-contract ordering', () => {
     const testCase = requireCase('ordered-backlog-2x');
-    expect(() => assertObservedEffects(testCase, [...expectedEffects(testCase)].reverse())).toThrow();
+    expect(() =>
+      assertObservedEffects(testCase, [...expectedEffects(testCase)].reverse()),
+    ).toThrow();
   });
 
   it('rejects ID-only cross-contract deduplication', () => {

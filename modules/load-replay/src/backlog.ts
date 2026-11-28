@@ -91,10 +91,7 @@ export class VirtualReplayBacklog {
     private readonly contract: BacklogContract,
     private readonly port: ReplayEffectPort,
   ) {
-    if (
-      !backlogContracts.includes(contract) ||
-      port.interfaceVersion !== replayEffectPortVersion
-    ) {
+    if (!backlogContracts.includes(contract) || port.interfaceVersion !== replayEffectPortVersion) {
       throw new LoadReplayRefusal('unsupported synthetic replay port or contract');
     }
   }
@@ -132,18 +129,22 @@ export class VirtualReplayBacklog {
         duplicates += 1;
         continue;
       }
-      const sequenceOwner = this.sequences.get(event.sequence) ?? stagedSequences.get(event.sequence);
+      const sequenceOwner =
+        this.sequences.get(event.sequence) ?? stagedSequences.get(event.sequence);
       if (sequenceOwner !== undefined || event.sequence < this.nextSequence) {
         throw new LoadReplayRefusal('sequence reused by a different replay id');
       }
-      staged.set(event.id, Object.freeze({
-        id: event.id,
-        contract: event.contract,
-        sequence: event.sequence,
-        occurredAtMs: event.occurredAtMs,
-        payload: event.payload,
-        synthetic: event.synthetic,
-      }));
+      staged.set(
+        event.id,
+        Object.freeze({
+          id: event.id,
+          contract: event.contract,
+          sequence: event.sequence,
+          occurredAtMs: event.occurredAtMs,
+          payload: event.payload,
+          synthetic: event.synthetic,
+        }),
+      );
       stagedSequences.set(event.sequence, event.id);
     }
     if (this.events.size + staged.size > maxBacklogEvents) {
@@ -223,7 +224,11 @@ export function verifyReplayEffects(
   readonly payloadAndOrderVerified: true;
 } {
   assertTime(recoveryAtMs);
-  if (expected.length < 1 || expected.length > maxBacklogEvents || actual.length > maxReplayOffers) {
+  if (
+    expected.length < 1 ||
+    expected.length > maxBacklogEvents ||
+    actual.length > maxReplayOffers
+  ) {
     throw new LoadReplayRefusal('effect proof needs finite, nonempty expected events');
   }
   const ordered = [...expected].sort((left, right) => left.sequence - right.sequence);
@@ -257,5 +262,11 @@ export function verifyReplayEffects(
       throw new LoadReplayRefusal('effect log payload, order or recovery time mismatch');
     }
   }
-  return { expected: expected.length, applied: actual.length, lost, duplicateEffects, payloadAndOrderVerified: true };
+  return {
+    expected: expected.length,
+    applied: actual.length,
+    lost,
+    duplicateEffects,
+    payloadAndOrderVerified: true,
+  };
 }
