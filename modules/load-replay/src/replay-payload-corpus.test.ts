@@ -53,8 +53,10 @@ interface Oracle {
   readonly cases: readonly OracleCase[];
 }
 
+// Tracked byte copy of the frozen oracle. The original lives in the private, never tracked
+// docs/verification/ folder. The sha256 pinned in the first test proves the copy is exact.
 const oracleBytes = readFileSync(
-  new URL('../../../docs/verification/replay-effect-oracle-v1.json', import.meta.url),
+  new URL('../oracle/replay-effect-oracle-v1.json', import.meta.url),
 );
 const oracleSha256 = createHash('sha256').update(oracleBytes).digest('hex');
 const oracle = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(oracleBytes)) as Oracle;

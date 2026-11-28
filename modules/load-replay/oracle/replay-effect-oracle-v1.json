@@ -1,0 +1,230 @@
+{
+  "oracle_version": "wp122-replay-effect-oracle/v1",
+  "capability": "simulated",
+  "execution_status": "NOT_RUN",
+  "consumer_integration": "FWD",
+  "derivation": "Hand-enumerated inputs and expected effects from declared BacklogEvent, BacklogEffect and ReplayEffectPort types; not copied from an executed implementation.",
+  "contract_basis": {
+    "types": "modules/load-replay/src/types.ts",
+    "ports": "modules/load-replay/src/ports.ts",
+    "effect_port_version": "wp122-synthetic-effect/v1",
+    "plan": "WP-122 in planning/work-packages.csv",
+    "directives": "docs/DIRECTIVES.md",
+    "real_bindings": "FWD: no consent, SLA, entitlement or MPI service adapter is exercised"
+  },
+  "virtual_time": {
+    "unit": "milliseconds",
+    "hour_ms": 3600000,
+    "outage_duration_ms": 259200000,
+    "outage_duration_hours": 72,
+    "elapsed_wall_clock_claim": false
+  },
+  "semantics": {
+    "case_isolation": "Each case starts with empty queues and an empty effect log at virtual time zero, with all four contracts unavailable.",
+    "identity_key_fields": ["contract", "id"],
+    "shared_effect_log": "All contracts within one case share an observable effect log and idempotency namespace keyed by contract/id. Separate queues must not use isolated effect caches to evade the cross-contract collision case.",
+    "input_offer_keys": "Each timeline offer key refers to exactly one literal event in that case's events object. Repeating a key offers the same complete envelope again.",
+    "identity_set_order": "Expected unique identity tuples form a set; their array order has no meaning.",
+    "duplicate_offer": "An identical envelope with an existing contract/id is another offer, not another unique effect. Retry retains the first effect identity, payload and appliedAtMs.",
+    "payload": "Opaque synthetic strings, compared exactly. The strings do not assert real domain behavior.",
+    "ordering_assumption": "Within each contract, recovery applies sequence 0,1,... in order. No global order between contracts is asserted.",
+    "phase_assumption": "At a phase, advance virtual time, set the stated availability, admit that phase's offers, then drain available queues before comparing its checkpoint.",
+    "recovery_time_assumption": "A pending effect first applied at the recovery phase has appliedAtMs equal to that phase's virtual time.",
+    "effect_comparison": "Compare every expected BacklogEffect field and exact per-contract array order. Compare the complete observed identity set, not just its size or a green status. Unlisted contract groups must contain zero observed effects.",
+    "no_loss": "Every expected unique identity occurs once in the final effect log, with its exact expected payload and order. Pending identities are not evidence of completed recovery.",
+    "counts": "Offer count includes duplicates; duplicate-offer count is repeated input offers; unique-effect count counts committed observable effects. Delivery callback attempt counts are deliberately unspecified.",
+    "logical_load": "Baseline and 2x figures are finite logical unique-event counts over the declared interval, not an hourly throughput or host-capacity measurement.",
+    "empty_workload": "Zero offers require zero effects. This case is not a positive no-loss or stress proof for any required nonempty workload."
+  },
+  "refusal_cases": [],
+  "unassigned_refusal_semantics": "The declared types constrain valid inputs but do not specify runtime error codes for malformed identities, unsupported contracts or changed duplicate payloads. No such refusal outcome is invented here.",
+  "cases": [
+    {
+      "case_id": "same-contract-id-retry",
+      "purpose": "An identical retry during an outage and after recovery preserves the single original effect.",
+      "logical_load": { "baseline_unique_events": 1, "load_multiple": 1, "expected_unique_events": 1 },
+      "events": {
+        "sla-retry": {
+          "id": "retry-01",
+          "contract": "sla-engine",
+          "sequence": 0,
+          "occurredAtMs": 0,
+          "payload": "synthetic:sla:ticket-R:start:v1",
+          "synthetic": true
+        }
+      },
+      "timeline": [
+        {
+          "atMs": 0,
+          "available": false,
+          "offer_keys": ["sla-retry", "sla-retry"],
+          "expected_checkpoint": { "unique_effects": 0, "pending_unique": 1, "duplicate_offers": 1 }
+        },
+        {
+          "atMs": 259199999,
+          "available": false,
+          "offer_keys": [],
+          "expected_checkpoint": { "unique_effects": 0, "pending_unique": 1, "duplicate_offers": 1 }
+        },
+        {
+          "atMs": 259200000,
+          "available": true,
+          "offer_keys": [],
+          "expected_checkpoint": { "unique_effects": 1, "pending_unique": 0, "duplicate_offers": 1 }
+        },
+        {
+          "atMs": 259200001,
+          "available": true,
+          "offer_keys": ["sla-retry"],
+          "expected_checkpoint": { "unique_effects": 1, "pending_unique": 0, "duplicate_offers": 2 }
+        }
+      ],
+      "expected_unique_identities": [["sla-engine", "retry-01"]],
+      "expected_effects_by_contract": {
+        "sla-engine": [
+          {
+            "id": "retry-01",
+            "contract": "sla-engine",
+            "sequence": 0,
+            "occurredAtMs": 0,
+            "payload": "synthetic:sla:ticket-R:start:v1",
+            "synthetic": true,
+            "appliedAtMs": 259200000
+          }
+        ]
+      },
+      "expected_final_counts": { "offers": 3, "duplicate_offers": 2, "unique_effects": 1, "missing_identities": 0, "extra_or_duplicate_effects": 0, "pending_unique": 0 },
+      "manual_derivation": "All three offers resolve to the one tuple (sla-engine,retry-01). The two outage offers leave one pending identity; the final retry creates no new effect and does not change the recovery timestamp."
+    },
+    {
+      "case_id": "cross-contract-id-collision-2x",
+      "purpose": "The same literal IDs in different contracts remain eight distinct effects, each with its own payload.",
+      "logical_load": { "baseline_unique_per_contract": 1, "contract_count": 4, "baseline_unique_events": 4, "load_multiple": 2, "expected_unique_events": 8 },
+      "events": {
+        "consent-a": { "id": "shared-001", "contract": "consent-ledger", "sequence": 0, "occurredAtMs": 0, "payload": "synthetic:consent:person-A:grant:v1", "synthetic": true },
+        "consent-b": { "id": "shared-002", "contract": "consent-ledger", "sequence": 1, "occurredAtMs": 3600000, "payload": "synthetic:consent:person-A:revoke:v2", "synthetic": true },
+        "sla-a": { "id": "shared-001", "contract": "sla-engine", "sequence": 0, "occurredAtMs": 0, "payload": "synthetic:sla:ticket-A:start:v1", "synthetic": true },
+        "sla-b": { "id": "shared-002", "contract": "sla-engine", "sequence": 1, "occurredAtMs": 3600000, "payload": "synthetic:sla:ticket-A:breach:v2", "synthetic": true },
+        "entitlement-a": { "id": "shared-001", "contract": "entitlement-ledger", "sequence": 0, "occurredAtMs": 0, "payload": "synthetic:entitlement:member-A:grant:v1", "synthetic": true },
+        "entitlement-b": { "id": "shared-002", "contract": "entitlement-ledger", "sequence": 1, "occurredAtMs": 3600000, "payload": "synthetic:entitlement:member-A:revoke:v2", "synthetic": true },
+        "mpi-a": { "id": "shared-001", "contract": "mpi-merge-queues", "sequence": 0, "occurredAtMs": 0, "payload": "synthetic:mpi:pair-A:queue:v1", "synthetic": true },
+        "mpi-b": { "id": "shared-002", "contract": "mpi-merge-queues", "sequence": 1, "occurredAtMs": 3600000, "payload": "synthetic:mpi:pair-A:review:v2", "synthetic": true }
+      },
+      "timeline": [
+        {
+          "atMs": 0,
+          "available": false,
+          "offer_keys": ["mpi-a", "consent-a", "entitlement-a", "sla-a"],
+          "expected_checkpoint": { "unique_effects": 0, "pending_unique": 4, "duplicate_offers": 0 }
+        },
+        {
+          "atMs": 3600000,
+          "available": false,
+          "offer_keys": ["sla-b", "entitlement-b", "consent-b", "mpi-b"],
+          "expected_checkpoint": { "unique_effects": 0, "pending_unique": 8, "duplicate_offers": 0 }
+        },
+        {
+          "atMs": 259200000,
+          "available": true,
+          "offer_keys": [],
+          "expected_checkpoint": { "unique_effects": 8, "pending_unique": 0, "duplicate_offers": 0 }
+        },
+        {
+          "atMs": 259200001,
+          "available": true,
+          "offer_keys": ["consent-b", "sla-a", "mpi-b", "entitlement-a", "consent-a", "sla-b", "mpi-a", "entitlement-b"],
+          "expected_checkpoint": { "unique_effects": 8, "pending_unique": 0, "duplicate_offers": 8 }
+        }
+      ],
+      "expected_unique_identities": [
+        ["consent-ledger", "shared-001"], ["consent-ledger", "shared-002"],
+        ["sla-engine", "shared-001"], ["sla-engine", "shared-002"],
+        ["entitlement-ledger", "shared-001"], ["entitlement-ledger", "shared-002"],
+        ["mpi-merge-queues", "shared-001"], ["mpi-merge-queues", "shared-002"]
+      ],
+      "expected_effects_by_contract": {
+        "consent-ledger": [
+          { "id": "shared-001", "contract": "consent-ledger", "sequence": 0, "occurredAtMs": 0, "payload": "synthetic:consent:person-A:grant:v1", "synthetic": true, "appliedAtMs": 259200000 },
+          { "id": "shared-002", "contract": "consent-ledger", "sequence": 1, "occurredAtMs": 3600000, "payload": "synthetic:consent:person-A:revoke:v2", "synthetic": true, "appliedAtMs": 259200000 }
+        ],
+        "sla-engine": [
+          { "id": "shared-001", "contract": "sla-engine", "sequence": 0, "occurredAtMs": 0, "payload": "synthetic:sla:ticket-A:start:v1", "synthetic": true, "appliedAtMs": 259200000 },
+          { "id": "shared-002", "contract": "sla-engine", "sequence": 1, "occurredAtMs": 3600000, "payload": "synthetic:sla:ticket-A:breach:v2", "synthetic": true, "appliedAtMs": 259200000 }
+        ],
+        "entitlement-ledger": [
+          { "id": "shared-001", "contract": "entitlement-ledger", "sequence": 0, "occurredAtMs": 0, "payload": "synthetic:entitlement:member-A:grant:v1", "synthetic": true, "appliedAtMs": 259200000 },
+          { "id": "shared-002", "contract": "entitlement-ledger", "sequence": 1, "occurredAtMs": 3600000, "payload": "synthetic:entitlement:member-A:revoke:v2", "synthetic": true, "appliedAtMs": 259200000 }
+        ],
+        "mpi-merge-queues": [
+          { "id": "shared-001", "contract": "mpi-merge-queues", "sequence": 0, "occurredAtMs": 0, "payload": "synthetic:mpi:pair-A:queue:v1", "synthetic": true, "appliedAtMs": 259200000 },
+          { "id": "shared-002", "contract": "mpi-merge-queues", "sequence": 1, "occurredAtMs": 3600000, "payload": "synthetic:mpi:pair-A:review:v2", "synthetic": true, "appliedAtMs": 259200000 }
+        ]
+      },
+      "expected_final_counts": { "offers": 16, "duplicate_offers": 8, "unique_effects": 8, "missing_identities": 0, "extra_or_duplicate_effects": 0, "pending_unique": 0 },
+      "manual_derivation": "One baseline identity per contract gives four baseline events. Two distinct IDs in each of four contracts give eight unique tuples, despite only two distinct ID strings. Reoffering all eight adds eight duplicates; each contract retains sequence0 then1 with the literal contract-specific payloads. Any ordering between contract groups is valid."
+    },
+    {
+      "case_id": "ordered-backlog-2x",
+      "purpose": "Out-of-order offers and retries cannot reorder or replace the four expected consent payloads.",
+      "logical_load": { "baseline_unique_events": 2, "load_multiple": 2, "expected_unique_events": 4 },
+      "events": {
+        "consent-0": { "id": "ordered-0", "contract": "consent-ledger", "sequence": 0, "occurredAtMs": 0, "payload": "synthetic:consent:person-B:version-1", "synthetic": true },
+        "consent-1": { "id": "ordered-1", "contract": "consent-ledger", "sequence": 1, "occurredAtMs": 3600000, "payload": "synthetic:consent:person-B:version-2", "synthetic": true },
+        "consent-2": { "id": "ordered-2", "contract": "consent-ledger", "sequence": 2, "occurredAtMs": 7200000, "payload": "synthetic:consent:person-B:version-3", "synthetic": true },
+        "consent-3": { "id": "ordered-3", "contract": "consent-ledger", "sequence": 3, "occurredAtMs": 10800000, "payload": "synthetic:consent:person-B:version-4", "synthetic": true }
+      },
+      "timeline": [
+        {
+          "atMs": 10800000,
+          "available": false,
+          "offer_keys": ["consent-3", "consent-1", "consent-0", "consent-2", "consent-1"],
+          "expected_checkpoint": { "unique_effects": 0, "pending_unique": 4, "duplicate_offers": 1 }
+        },
+        {
+          "atMs": 259200000,
+          "available": true,
+          "offer_keys": [],
+          "expected_checkpoint": { "unique_effects": 4, "pending_unique": 0, "duplicate_offers": 1 }
+        },
+        {
+          "atMs": 259200001,
+          "available": true,
+          "offer_keys": ["consent-3", "consent-2", "consent-1", "consent-0"],
+          "expected_checkpoint": { "unique_effects": 4, "pending_unique": 0, "duplicate_offers": 5 }
+        }
+      ],
+      "expected_unique_identities": [["consent-ledger", "ordered-0"], ["consent-ledger", "ordered-1"], ["consent-ledger", "ordered-2"], ["consent-ledger", "ordered-3"]],
+      "expected_effects_by_contract": {
+        "consent-ledger": [
+          { "id": "ordered-0", "contract": "consent-ledger", "sequence": 0, "occurredAtMs": 0, "payload": "synthetic:consent:person-B:version-1", "synthetic": true, "appliedAtMs": 259200000 },
+          { "id": "ordered-1", "contract": "consent-ledger", "sequence": 1, "occurredAtMs": 3600000, "payload": "synthetic:consent:person-B:version-2", "synthetic": true, "appliedAtMs": 259200000 },
+          { "id": "ordered-2", "contract": "consent-ledger", "sequence": 2, "occurredAtMs": 7200000, "payload": "synthetic:consent:person-B:version-3", "synthetic": true, "appliedAtMs": 259200000 },
+          { "id": "ordered-3", "contract": "consent-ledger", "sequence": 3, "occurredAtMs": 10800000, "payload": "synthetic:consent:person-B:version-4", "synthetic": true, "appliedAtMs": 259200000 }
+        ]
+      },
+      "expected_final_counts": { "offers": 9, "duplicate_offers": 5, "unique_effects": 4, "missing_identities": 0, "extra_or_duplicate_effects": 0, "pending_unique": 0 },
+      "manual_derivation": "Four unique tuples are twice the baseline of two. The first five offers contain one retry; the final four are all retries. The required per-contract effect order is0,1,2,3, regardless of offer order3,1,0,2,1. All original payload strings remain paired with their own IDs."
+    },
+    {
+      "case_id": "empty-backlog",
+      "purpose": "No offers during an outage or recovery produce no effects, without being counted as a positive stress run.",
+      "logical_load": { "baseline_unique_events": 0, "load_multiple": 2, "expected_unique_events": 0 },
+      "events": {},
+      "timeline": [
+        { "atMs": 0, "available": false, "offer_keys": [], "expected_checkpoint": { "unique_effects": 0, "pending_unique": 0, "duplicate_offers": 0 } },
+        { "atMs": 259200000, "available": true, "offer_keys": [], "expected_checkpoint": { "unique_effects": 0, "pending_unique": 0, "duplicate_offers": 0 } }
+      ],
+      "expected_unique_identities": [],
+      "expected_effects_by_contract": {},
+      "expected_final_counts": { "offers": 0, "duplicate_offers": 0, "unique_effects": 0, "missing_identities": 0, "extra_or_duplicate_effects": 0, "pending_unique": 0 },
+      "manual_derivation": "The empty identity set remains empty across both phases. No delivery callback is necessary; zero effects do not establish capacity, replay coverage or a nonempty no-loss proof."
+    }
+  ],
+  "future_consumption": {
+    "status": "NOT_RUN_SEPARATE_GRANT_REQUIRED",
+    "command_after_consumer_freeze_and_permission": "pnpm --filter @practicehub/load-replay exec vitest run src/backlog.test.ts src/replay.test.ts",
+    "integration_gap": "A separately owned focused consumer test must load these exact oracle cases and compare all checkpoints, complete identity sets, payloads and per-contract effect order. The existing module tests are not claimed to consume this file.",
+    "real_contract_binding": "FWD",
+    "durable_or_production_semantics": "NOT_PROVEN"
+  }
+}
