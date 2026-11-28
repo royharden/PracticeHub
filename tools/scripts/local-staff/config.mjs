@@ -91,6 +91,23 @@ export function validateTarget(config, claim, project, sessionId, admittedCaller
   };
 }
 
+/** Pilot mode (`--pilot`, allowed by Roy's decision D1 = A): the caller is whoever holds the
+ * agent-ports claim, instead of a seat in the Factory admission file. Every target check still
+ * runs against that caller, so a target owned by someone else, a claim made from another
+ * source root, or a non-loopback claim refuses exactly as in default mode. */
+export function validatePilotTarget(config, claim, project, root) {
+  const callsign = claim?.owner?.callsign;
+  if (typeof callsign !== 'string' || callsign === '')
+    throw new Error('pilot mode needs an agent-ports claim with a named owner');
+  const sessionId = `pilot:${callsign}`;
+  const caller = { session_id: sessionId, callsign, role: 'DL', status: 'admitted' };
+  const target = validateTarget(config, claim, project, sessionId, caller);
+  if (resolve(config.sourceRoot).toLowerCase() !== resolve(root).toLowerCase())
+    throw new Error('foreign source root');
+  // Same rule as ports.py labels_for: the owner label is the id, or the callsign without one.
+  return { ...target, ownerId: claim.owner.id || callsign, pilot: true };
+}
+
 export function verifyPins(root, pins, requiredPaths) {
   for (const path of requiredPaths) {
     if (!Object.hasOwn(pins, path)) throw new Error(`approved source pin missing: ${path}`);
@@ -109,7 +126,7 @@ export function verifyPins(root, pins, requiredPaths) {
   }
 }
 
-export function loadTarget(path, root, sessionId) {
+export function loadTarget(path, root, sessionId, { pilot = false } = {}) {
   if (!path || !isAbsolute(path))
     throw new Error('use --config with an absolute admitted target JSON path');
   const config = readJson(path);
@@ -118,6 +135,7 @@ export function loadTarget(path, root, sessionId) {
   const ledger = process.platform === 'win32' ? 'C:/agent-ports' : '/var/lib/agent-ports';
   const claim = readJson(join(ledger, 'instances', `ph--${config.instance}.json`));
   const project = readJson(join(ledger, 'projects', 'ph.json'));
+  if (pilot) return validatePilotTarget(config, claim, project, root);
   // Machine-installed authority; its path cannot be selected by editable target configuration.
   const admissionPath =
     process.platform === 'win32'

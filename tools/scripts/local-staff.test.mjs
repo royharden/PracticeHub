@@ -1,7 +1,7 @@
 import test from 'node:test';
 import process from 'node:process';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -9,10 +9,12 @@ import { createHash } from 'node:crypto';
 import {
   validateCaller,
   validateTarget,
+  validatePilotTarget,
   verifyPins,
   sanitizedEnvironment,
 } from './local-staff/config.mjs';
 import { validateRetainedContainer } from './local-staff/resources.mjs';
+import { resumeInstance, saveInstanceSettings } from './local-staff/app-only.mjs';
 
 const config = {
   schema: 1,
@@ -139,6 +141,15 @@ const retained = {
 };
 test('owned retained topology accepted', () =>
   validateRetainedContainer(retained, expected, image, { project: 'ph-paired-dl01-staff' }));
+test('retained memory cap accepts the string Compose renders and still refuses a different cap', () => {
+  const target = { project: 'ph-paired-dl01-staff' };
+  validateRetainedContainer(retained, { ...expected, mem_limit: '1073741824' }, image, target);
+  assert.throws(
+    () =>
+      validateRetainedContainer(retained, { ...expected, mem_limit: '536870912' }, image, target),
+    /memory cap drift/,
+  );
+});
 for (const [name, mutate] of [
   [
     'R2 extra foreign PGDATA mount',
@@ -322,4 +333,220 @@ test('root launcher refuses missing/invalid config before any build or Docker in
     assert.match(result.stderr, /local:staff stopped:/);
     assert.equal(result.stdout, '');
   }
+});
+
+// App-only restart: the launcher's whole path between target validation and the app spawn.
+const savedSession = 'nsn-staff-journey-0123456789ab';
+const composeArgs = ['-p', 'ph-paired-dl01-staff'];
+function appOnlyFixture({ running = true, health = 'healthy', sessionRows = '1' } = {}) {
+  const runtimeDir = mkdtempSync(join(tmpdir(), 'ph-staff-app-only-'));
+  const target = validateTarget({ ...config, runtimeDir }, claim, project, 'own-session', caller);
+  const calls = [];
+  const run = async (command, args, input) => {
+    calls.push({ command, args, input });
+    if (args[0] === 'container' && args[1] === 'inspect')
+      return {
+        status: 0,
+        stdout: JSON.stringify([{ State: { Running: running, Health: { Status: health } } }]),
+        stderr: '',
+      };
+    if (args.includes('psql')) return { status: 0, stdout: `${sessionRows}\n`, stderr: '' };
+    return { status: 1, stdout: '', stderr: 'unexpected command' };
+  };
+  const resume = (wrongSigner = true) =>
+    resumeInstance({
+      target,
+      tenantId: 'northwind-synthetic',
+      wrongSigner,
+      compose: composeArgs,
+      run,
+    });
+  return { runtimeDir, target, calls, resume };
+}
+test('app-only restart reuses the saved session and makes no Compose start, migration, seed or session write', async () => {
+  const { runtimeDir, target, calls, resume } = appOnlyFixture();
+  try {
+    saveInstanceSettings(target, { sessionId: savedSession, wrongSigner: true });
+    const before = readFileSync(join(runtimeDir, 'staff-instance.json'), 'utf8');
+    assert.equal(await resume(), savedSession);
+    // The complete command list: two container reads and one session read. Nothing else runs.
+    assert.deepEqual(
+      calls.map(({ args }) => args.filter((arg) => !arg.startsWith('--')).join(' ')),
+      [
+        'container inspect ph-paired-dl01-staff-db',
+        'container inspect ph-paired-dl01-staff-sim',
+        '-p ph-paired-dl01-staff exec -T app-postgres psql -U practicehub -d practicehub -',
+      ],
+    );
+    for (const { args } of calls)
+      for (const word of ['up', 'start', 'restart', 'run', 'create', 'pull', 'install', 'build'])
+        assert.ok(!args.includes(word), `app-only issued "${word}"`);
+    const sql = calls.filter(({ input }) => input !== undefined).map(({ input }) => input);
+    assert.equal(sql.length, 1);
+    assert.match(sql[0], /^SELECT count\(\*\) FROM identity\.auth_session\s+WHERE [^;]*;$/);
+    assert.ok(sql[0].includes(`session_id = '${savedSession}'`));
+    assert.doesNotMatch(sql[0], /INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|GRANT|COPY|TRUNCATE/i);
+    assert.equal(readFileSync(join(runtimeDir, 'staff-instance.json'), 'utf8'), before);
+    assert.doesNotMatch(before, /password|secret|accessKey/i);
+  } finally {
+    rmSync(runtimeDir, { recursive: true });
+  }
+});
+const saveMatching = (f) =>
+  saveInstanceSettings(f.target, { sessionId: savedSession, wrongSigner: true });
+for (const [name, arrange, pattern, expectedCalls, state] of [
+  ['no earlier fresh setup', () => {}, /needs an earlier fresh setup/, 0],
+  [
+    'settings saved for another target',
+    (f) =>
+      saveInstanceSettings(
+        { ...f.target, instance: 'other-instance' },
+        { sessionId: savedSession, wrongSigner: true },
+      ),
+    /do not belong to this target/,
+    0,
+  ],
+  [
+    'a hand-edited session id',
+    (f) => saveInstanceSettings(f.target, { sessionId: "x'; DROP TABLE t; --", wrongSigner: true }),
+    /do not belong to this target/,
+    0,
+  ],
+  [
+    'a different signer choice',
+    (f) => saveInstanceSettings(f.target, { sessionId: savedSession, wrongSigner: false }),
+    /use the same choice/,
+    0,
+  ],
+  ['a stopped database container', saveMatching, /app-only starts none/, 1, { running: false }],
+  ['an unhealthy container', saveMatching, /not running and healthy/, 1, { health: 'starting' }],
+  [
+    'a database without the saved session row',
+    saveMatching,
+    /saved session row not found.*app-only writes none/,
+    3,
+    { sessionRows: '0' },
+  ],
+])
+  test(`app-only restart refuses ${name} and repairs nothing`, async () => {
+    const fixture = appOnlyFixture(state);
+    try {
+      arrange(fixture);
+      await assert.rejects(fixture.resume(), pattern);
+      assert.equal(fixture.calls.length, expectedCalls);
+      for (const { args, input } of fixture.calls) {
+        assert.ok(!args.includes('up') && !args.includes('start'));
+        assert.doesNotMatch(input ?? '', /INSERT|UPDATE|DELETE|CREATE/i);
+      }
+    } finally {
+      rmSync(fixture.runtimeDir, { recursive: true });
+    }
+  });
+test('root launcher refuses --app-only with --install before any effect', () => {
+  const result = spawnSync(
+    process.execPath,
+    ['tools/scripts/local-staff.mjs', '--config', 'relative.json', '--app-only', '--install'],
+    {
+      cwd: process.cwd(),
+      env: { SystemRoot: process.env.SystemRoot },
+      encoding: 'utf8',
+      timeout: 3000,
+    },
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /local:staff stopped: --app-only installs and builds nothing/);
+  assert.equal(result.stdout, '');
+});
+
+// Pilot mode: identity from the agent-ports claim owner. The target names that session itself.
+const pilotConfig = { ...config, sessionId: `pilot:${config.owner}` };
+test('pilot mode accepts the claim owner own loopback target and labels with id or callsign', () => {
+  const target = validatePilotTarget(pilotConfig, claim, project, process.cwd());
+  assert.equal(target.pilot, true);
+  assert.equal(target.ownerId, '0203');
+  const unnamed = globalThis.structuredClone(claim);
+  unnamed.owner.id = null;
+  assert.equal(
+    validatePilotTarget(pilotConfig, unnamed, project, process.cwd()).ownerId,
+    config.owner,
+  );
+});
+for (const [name, arrange, pattern] of [
+  [
+    'a claim held by a foreign owner',
+    (c, l) => {
+      l.owner.callsign = '0204_Other';
+    },
+    /exact own session required/,
+  ],
+  [
+    'a foreign owner even when the target names that owner session',
+    (c, l) => {
+      l.owner.callsign = '0204_Other';
+      c.sessionId = 'pilot:0204_Other';
+    },
+    /foreign owner\/source/,
+  ],
+  [
+    'a claim made from a foreign source root',
+    (c, l) => {
+      l.owner.cwd = resolve('foreign');
+    },
+    /foreign owner\/source/,
+  ],
+  [
+    'a launcher running from a foreign source root',
+    () => resolve('foreign'),
+    /foreign source root/,
+  ],
+  [
+    'a non-loopback claim',
+    (c, l) => {
+      l.bind = '0.0.0.0';
+    },
+    /loopback claim required/,
+  ],
+  [
+    'a claim without a named owner',
+    (c, l) => {
+      l.owner.callsign = '';
+    },
+    /named owner/,
+  ],
+  [
+    'a target written for an admitted session',
+    (c) => {
+      c.sessionId = 'own-session';
+    },
+    /exact own session required/,
+  ],
+  [
+    'a held claim',
+    (c, l) => {
+      l.status = 'held';
+    },
+    /held, unknown or released/,
+  ],
+])
+  test(`pilot mode refuses ${name}`, () => {
+    const c = globalThis.structuredClone(pilotConfig),
+      l = globalThis.structuredClone(claim);
+    const root = arrange(c, l) ?? process.cwd();
+    assert.throws(() => validatePilotTarget(c, l, project, root), pattern);
+  });
+test('default mode still refuses without an admission, including a pilot-style session', () => {
+  for (const admission of [
+    undefined,
+    {},
+    { project_id: 'practicehub', source_root: process.cwd() },
+  ])
+    assert.throws(
+      () => validateCaller(admission, pilotConfig.sessionId, process.cwd()),
+      /trusted project\/session admission required/,
+    );
+  // A caller that is not the admitted seat cannot use a pilot target through the default path.
+  assert.throws(
+    () => validateTarget(pilotConfig, claim, project, 'own-session', caller),
+    /exact own session required/,
+  );
 });

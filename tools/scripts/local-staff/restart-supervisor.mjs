@@ -1,3 +1,4 @@
+/* global AbortSignal */
 import { spawn } from 'node:child_process';
 import { setTimeout, clearTimeout } from 'node:timers';
 
