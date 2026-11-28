@@ -1,0 +1,36 @@
+{
+  "catalog": [
+    {
+      "id": "approval-architecture",
+      "tenantId": "northwind-synthetic",
+      "capabilityId": "documents.intake",
+      "targetState": "simulated",
+      "scope": {},
+      "validity": "valid",
+      "payload": {
+        "kind": "approval",
+        "approval": { "role": "architecture", "approverRef": "synthetic-reviewer" }
+      }
+    },
+    {
+      "id": "receipt-current",
+      "tenantId": "northwind-synthetic",
+      "capabilityId": "documents.intake",
+      "targetState": "simulated",
+      "scope": {},
+      "validity": "valid",
+      "payload": { "kind": "evidence", "evidenceRef": "synthetic:receipt" }
+    },
+    {
+      "id": "receipt-revoked",
+      "tenantId": "northwind-synthetic",
+      "capabilityId": "documents.intake",
+      "targetState": "simulated",
+      "scope": {},
+      "validity": "revoked",
+      "payload": { "kind": "evidence", "evidenceRef": "synthetic:receipt-revoked" }
+    }
+  ],
+  "suggested": { "approvalIds": ["approval-architecture"], "evidenceIds": ["receipt-current"] },
+  "rollbackRef": "synthetic:rollback"
+}

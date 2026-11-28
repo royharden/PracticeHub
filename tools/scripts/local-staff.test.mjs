@@ -1,7 +1,7 @@
 import test from 'node:test';
 import process from 'node:process';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -14,7 +14,23 @@ import {
   sanitizedEnvironment,
 } from './local-staff/config.mjs';
 import { validateRetainedContainer } from './local-staff/resources.mjs';
-import { resumeInstance, saveInstanceSettings } from './local-staff/app-only.mjs';
+import {
+  adminSessionInsertSql,
+  enrollActivationAdmin,
+  enrollMember,
+  memberSessionInsertSql,
+  openNewSession,
+  requireEmptyDatabase,
+  requireSeedOnlyCapabilityEvents,
+  seededCapabilityEventIds,
+  requireSetupKind,
+  resumeAdminSession,
+  resumeInstance,
+  resumeMemberSession,
+  saveInstanceSettings,
+  sessionInsertSql,
+  sessionRowsSql,
+} from './local-staff/app-only.mjs';
 
 const config = {
   schema: 1,
@@ -338,7 +354,12 @@ test('root launcher refuses missing/invalid config before any build or Docker in
 // App-only restart: the launcher's whole path between target validation and the app spawn.
 const savedSession = 'nsn-staff-journey-0123456789ab';
 const composeArgs = ['-p', 'ph-paired-dl01-staff'];
-function appOnlyFixture({ running = true, health = 'healthy', sessionRows = '1' } = {}) {
+function appOnlyFixture({
+  running = true,
+  health = 'healthy',
+  sessionRows = '1',
+  insertStatus = 0,
+} = {}) {
   const runtimeDir = mkdtempSync(join(tmpdir(), 'ph-staff-app-only-'));
   const target = validateTarget({ ...config, runtimeDir }, claim, project, 'own-session', caller);
   const calls = [];
@@ -350,6 +371,8 @@ function appOnlyFixture({ running = true, health = 'healthy', sessionRows = '1' 
         stdout: JSON.stringify([{ State: { Running: running, Health: { Status: health } } }]),
         stderr: '',
       };
+    if (args.includes('psql') && /^(INSERT|BEGIN)/.test(input))
+      return { status: insertStatus, stdout: '', stderr: '' };
     if (args.includes('psql')) return { status: 0, stdout: `${sessionRows}\n`, stderr: '' };
     return { status: 1, stdout: '', stderr: 'unexpected command' };
   };
@@ -361,7 +384,18 @@ function appOnlyFixture({ running = true, health = 'healthy', sessionRows = '1' 
       compose: composeArgs,
       run,
     });
-  return { runtimeDir, target, calls, resume };
+  const shared = {
+    target,
+    tenantId: 'northwind-synthetic',
+    wrongSigner: true,
+    compose: composeArgs,
+    run,
+  };
+  const open = (sessionId, memberSessionId, adminSessionId) =>
+    openNewSession({ ...shared, sessionId, memberSessionId, adminSessionId });
+  const resumeMember = () => resumeMemberSession(shared);
+  const resumeAdmin = () => resumeAdminSession(shared);
+  return { runtimeDir, target, calls, resume, open, resumeMember, resumeAdmin };
 }
 test('app-only restart reuses the saved session and makes no Compose start, migration, seed or session write', async () => {
   const { runtimeDir, target, calls, resume } = appOnlyFixture();
@@ -549,4 +583,483 @@ test('default mode still refuses without an admission, including a pilot-style s
     () => validateTarget(pilotConfig, claim, project, 'own-session', caller),
     /exact own session required/,
   );
+});
+
+// --app-only --new-session: the same read-only checks, then exactly one session insert.
+const newSessionId = 'nsn-staff-journey-ba9876543210';
+test('app-only restart with --new-session adds one session row, saves its id and starts nothing', async () => {
+  const { runtimeDir, target, calls, resume, open } = appOnlyFixture();
+  try {
+    saveInstanceSettings(target, { sessionId: savedSession, wrongSigner: true });
+    assert.equal(await resume(), savedSession);
+    assert.equal(await open(newSessionId), newSessionId);
+    assert.deepEqual(
+      calls.map(({ args }) => args.filter((arg) => !arg.startsWith('--')).join(' ')),
+      [
+        'container inspect ph-paired-dl01-staff-db',
+        'container inspect ph-paired-dl01-staff-sim',
+        '-p ph-paired-dl01-staff exec -T app-postgres psql -U practicehub -d practicehub -',
+        '-p ph-paired-dl01-staff exec -T app-postgres psql -U practicehub -d practicehub -',
+      ],
+    );
+    for (const { args } of calls)
+      for (const word of ['up', 'start', 'restart', 'run', 'create', 'pull', 'install', 'build'])
+        assert.ok(!args.includes(word), `app-only issued "${word}"`);
+    const sql = calls.filter(({ input }) => input !== undefined).map(({ input }) => input);
+    assert.equal(sql.length, 2);
+    assert.match(sql[0], /^SELECT count\(\*\)/);
+    // One statement, one row, the new id; the earlier session row is not touched.
+    assert.match(sql[1], /^INSERT INTO identity\.auth_session\s[^;]*;$/);
+    assert.ok(sql[1].includes(`'northwind-synthetic', '${newSessionId}'`));
+    assert.ok(!sql[1].includes(savedSession));
+    assert.doesNotMatch(sql[1], /\b(UPDATE|DELETE|CREATE|ALTER|DROP|GRANT|COPY|TRUNCATE)\b/i);
+    const saved = JSON.parse(readFileSync(join(runtimeDir, 'staff-instance.json'), 'utf8'));
+    assert.equal(saved.sessionId, newSessionId);
+    assert.equal(saved.wrongSigner, true);
+    // The next plain app-only restart reuses the new session.
+    assert.equal(await resume(), newSessionId);
+  } finally {
+    rmSync(runtimeDir, { recursive: true });
+  }
+});
+test('a failed new-session insert saves nothing', async () => {
+  const { runtimeDir, target, open } = appOnlyFixture({ insertStatus: 1 });
+  try {
+    saveInstanceSettings(target, { sessionId: savedSession, wrongSigner: true });
+    const before = readFileSync(join(runtimeDir, 'staff-instance.json'), 'utf8');
+    await assert.rejects(open(newSessionId), /new session insert failed; nothing was saved/);
+    assert.equal(readFileSync(join(runtimeDir, 'staff-instance.json'), 'utf8'), before);
+  } finally {
+    rmSync(runtimeDir, { recursive: true });
+  }
+});
+test('a new session id outside the synthetic pattern is refused before any command', async () => {
+  const { runtimeDir, calls, open } = appOnlyFixture();
+  try {
+    await assert.rejects(open("x', 'y'); DROP TABLE t; --"), /invalid synthetic session id/);
+    assert.equal(calls.length, 0);
+  } finally {
+    rmSync(runtimeDir, { recursive: true });
+  }
+});
+test('root launcher refuses --new-session without --app-only before any effect', () => {
+  const result = spawnSync(
+    process.execPath,
+    ['tools/scripts/local-staff.mjs', '--config', 'relative.json', '--new-session'],
+    {
+      cwd: process.cwd(),
+      env: { SystemRoot: process.env.SystemRoot },
+      encoding: 'utf8',
+      timeout: 3000,
+    },
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /local:staff stopped: --new-session requires --app-only/);
+  assert.equal(result.stdout, '');
+});
+
+// --member: one synthetic portal session beside the staff session, and a per-launch cookie value.
+const memberSession = 'nsn-member-journey-00112233aabb';
+const binding = 'Zm9vYmFyLWJpbmRpbmctdmFsdWUtZm9yLXRlc3RzLW9ubHk';
+test('the member session statement enrolls the seeded member as a portal principal, one row', () => {
+  const sql = memberSessionInsertSql('northwind-synthetic', memberSession, Date.UTC(2026, 10, 28));
+  assert.match(sql, /^INSERT INTO identity\.auth_session\s[^;]*;$/);
+  assert.ok(
+    sql.includes(
+      `('northwind-synthetic', '${memberSession}', 'np-alex-rivera', 'portal', NULL,\n             'nde-alex-phone', 'aal1', 'active', '2026-11-28T00:00:00.000Z', '2026-11-28T00:00:00.000Z',\n             '2026-11-28T00:00:00.000Z', NULL, true);`,
+    ),
+  );
+  // Never a staff identity, and never the staff id pattern.
+  assert.doesNotMatch(sql, /nsa-|'staff'/);
+  assert.throws(
+    () => memberSessionInsertSql('northwind-synthetic', savedSession),
+    /invalid synthetic member session id/,
+  );
+  assert.throws(
+    () => sessionInsertSql('northwind-synthetic', memberSession),
+    /invalid synthetic session id/,
+  );
+});
+test('settings without --member carry no member field; with it the id is saved and checked on read', async () => {
+  const { runtimeDir, target, resume } = appOnlyFixture();
+  try {
+    saveInstanceSettings(target, { sessionId: savedSession, wrongSigner: true });
+    const path = join(runtimeDir, 'staff-instance.json');
+    assert.doesNotMatch(readFileSync(path, 'utf8'), /member/i);
+    saveInstanceSettings(target, {
+      sessionId: savedSession,
+      wrongSigner: true,
+      memberSessionId: memberSession,
+    });
+    assert.equal(JSON.parse(readFileSync(path, 'utf8')).memberSessionId, memberSession);
+    assert.equal(await resume(), savedSession);
+    saveInstanceSettings(target, {
+      sessionId: savedSession,
+      wrongSigner: true,
+      memberSessionId: "x' OR '1'='1",
+    });
+    await assert.rejects(resume(), /do not belong to this target/);
+  } finally {
+    rmSync(runtimeDir, { recursive: true });
+  }
+});
+test('app-only --member reuses the saved member session with one read and no write', async () => {
+  const { runtimeDir, target, calls, resumeMember } = appOnlyFixture();
+  try {
+    saveInstanceSettings(target, {
+      sessionId: savedSession,
+      wrongSigner: true,
+      memberSessionId: memberSession,
+    });
+    const before = readFileSync(join(runtimeDir, 'staff-instance.json'), 'utf8');
+    assert.equal(await resumeMember(), memberSession);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].input, /^SELECT count\(\*\) FROM identity\.auth_session\s+WHERE [^;]*;$/);
+    assert.ok(calls[0].input.includes(`session_id = '${memberSession}'`));
+    assert.ok(calls[0].input.includes(`principal = 'portal'`));
+    assert.doesNotMatch(calls[0].input, /\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/i);
+    assert.equal(readFileSync(join(runtimeDir, 'staff-instance.json'), 'utf8'), before);
+  } finally {
+    rmSync(runtimeDir, { recursive: true });
+  }
+});
+test('app-only --member refuses a setup that enrolled no member, or a missing member row, and writes nothing', async () => {
+  const none = appOnlyFixture();
+  const gone = appOnlyFixture({ sessionRows: '0' });
+  try {
+    saveInstanceSettings(none.target, { sessionId: savedSession, wrongSigner: true });
+    await assert.rejects(none.resumeMember(), /no member session; add --new-session/);
+    assert.equal(none.calls.length, 0);
+    saveInstanceSettings(gone.target, {
+      sessionId: savedSession,
+      wrongSigner: true,
+      memberSessionId: memberSession,
+    });
+    await assert.rejects(gone.resumeMember(), /saved member session row not found/);
+    assert.equal(gone.calls.length, 1);
+    assert.doesNotMatch(gone.calls[0].input, /\b(INSERT|UPDATE|DELETE)\b/i);
+  } finally {
+    rmSync(none.runtimeDir, { recursive: true });
+    rmSync(gone.runtimeDir, { recursive: true });
+  }
+});
+test('app-only --new-session --member writes both rows in one transaction and saves both ids', async () => {
+  const { runtimeDir, target, calls, open } = appOnlyFixture();
+  try {
+    saveInstanceSettings(target, { sessionId: savedSession, wrongSigner: true });
+    assert.equal(await open(newSessionId, memberSession), newSessionId);
+    assert.equal(calls.length, 1);
+    const sql = calls[0].input;
+    assert.match(sql, /^BEGIN;\nINSERT INTO identity\.auth_session[\s\S]*COMMIT;$/);
+    assert.equal(sql.match(/INSERT INTO identity\.auth_session/g).length, 2);
+    assert.ok(sql.includes(`'${newSessionId}', 'np-morgan-lee', 'staff'`));
+    assert.ok(sql.includes(`'${memberSession}', 'np-alex-rivera', 'portal'`));
+    assert.doesNotMatch(sql, /\b(UPDATE|DELETE|CREATE|ALTER|DROP|GRANT|COPY|TRUNCATE)\b/i);
+    const saved = JSON.parse(readFileSync(join(runtimeDir, 'staff-instance.json'), 'utf8'));
+    assert.equal(saved.sessionId, newSessionId);
+    assert.equal(saved.memberSessionId, memberSession);
+  } finally {
+    rmSync(runtimeDir, { recursive: true });
+  }
+});
+test('--new-session without --member keeps an earlier member session saved and inserts one row', async () => {
+  const { runtimeDir, target, calls, open } = appOnlyFixture();
+  try {
+    saveInstanceSettings(target, {
+      sessionId: savedSession,
+      wrongSigner: true,
+      memberSessionId: memberSession,
+    });
+    await open(newSessionId);
+    assert.equal(calls[0].input.match(/INSERT INTO/g).length, 1);
+    assert.doesNotMatch(calls[0].input, /portal|BEGIN/);
+    const saved = JSON.parse(readFileSync(join(runtimeDir, 'staff-instance.json'), 'utf8'));
+    assert.equal(saved.sessionId, newSessionId);
+    assert.equal(saved.memberSessionId, memberSession);
+  } finally {
+    rmSync(runtimeDir, { recursive: true });
+  }
+});
+test('member enrollment hands the cookie value over in the private runtime directory only', () => {
+  const { runtimeDir, target } = appOnlyFixture();
+  try {
+    saveInstanceSettings(target, {
+      sessionId: savedSession,
+      wrongSigner: true,
+      memberSessionId: memberSession,
+    });
+    const { path, member } = enrollMember(target, memberSession, binding);
+    assert.deepEqual(member, { sessionId: memberSession, binding, patientState: 'NV' });
+    assert.equal(path, join(runtimeDir, 'member-cookie.json'));
+    const handed = JSON.parse(readFileSync(path, 'utf8'));
+    assert.equal(handed.cookie, 'ph_member');
+    assert.equal(handed.value, binding);
+    assert.match(handed.url, /^http:\/\/127\.0\.0\.1:\d+\/member\/intake$/);
+    // The value is in that one file and nowhere in the saved instance settings.
+    assert.ok(!readFileSync(join(runtimeDir, 'staff-instance.json'), 'utf8').includes(binding));
+    assert.throws(() => enrollMember(target, memberSession, 'short'), /invalid member cookie/);
+    assert.throws(() => enrollMember(target, savedSession, binding), /invalid synthetic member/);
+  } finally {
+    rmSync(runtimeDir, { recursive: true });
+  }
+});
+
+// --activation-admin: a second staff identity with its own session, cookie and CSRF value, on a
+// database whose journey capability activation was skipped.
+const adminSession = 'nsn-admin-journey-ccddeeff0011';
+const adminSecrets = { cookie: 'a'.repeat(64), csrf: 'b'.repeat(64) };
+const proofs = JSON.parse(
+  readFileSync('tools/scripts/local-staff/activation-admin-catalog.json', 'utf8'),
+);
+test('the administrator session statement is a different person, account and device from ordinary staff, on the host clock', () => {
+  const at = Date.UTC(2026, 10, 28);
+  const admin = adminSessionInsertSql('northwind-synthetic', adminSession, at);
+  const staff = sessionInsertSql('northwind-synthetic', savedSession, at);
+  assert.match(admin, /^INSERT INTO identity\.auth_session\s[^;]*;$/);
+  assert.ok(
+    admin.includes(
+      `('northwind-synthetic', '${adminSession}', 'np-riley-chen', 'staff', 'nsa-riley-chen',\n             'nde-riley-admin-workstation', 'aal2', 'active', '2026-11-28T00:00:00.000Z', '2026-11-28T00:00:00.000Z',\n             NULL, NULL, true);`,
+    ),
+  );
+  // Host clock literals, never the database clock.
+  assert.doesNotMatch(admin, /now\(\)|CURRENT_TIMESTAMP/i);
+  assert.ok(staff.includes(`'np-morgan-lee', 'staff', 'nsa-morgan-lee'`));
+  assert.doesNotMatch(admin, /morgan/);
+  assert.throws(
+    () => adminSessionInsertSql('northwind-synthetic', savedSession),
+    /invalid synthetic administrator session id/,
+  );
+});
+test('one launch writes all its session rows as one input: a single statement, or one transaction', () => {
+  const one = sessionRowsSql('northwind-synthetic', { sessionId: savedSession });
+  assert.match(one, /^INSERT INTO identity\.auth_session\s[^;]*;$/);
+  const three = sessionRowsSql('northwind-synthetic', {
+    sessionId: savedSession,
+    memberSessionId: memberSession,
+    adminSessionId: adminSession,
+  });
+  assert.match(three, /^BEGIN;\nINSERT[\s\S]*COMMIT;$/);
+  assert.equal(three.match(/INSERT INTO identity\.auth_session/g).length, 3);
+  for (const id of [savedSession, memberSession, adminSession]) assert.ok(three.includes(id));
+});
+test('the administrator block names the staff identity the session row was written with, and hands the secrets over in the private runtime directory only', () => {
+  const { runtimeDir, target } = appOnlyFixture();
+  try {
+    saveInstanceSettings(target, {
+      sessionId: savedSession,
+      wrongSigner: true,
+      adminSessionId: adminSession,
+    });
+    const { path, activationAdmin } = enrollActivationAdmin(
+      target,
+      adminSession,
+      adminSecrets,
+      proofs,
+    );
+    assert.deepEqual(activationAdmin.admin, {
+      sessionId: adminSession,
+      personId: 'np-riley-chen',
+      accountId: 'nsa-riley-chen',
+    });
+    // The same person and account the staff session statement writes.
+    const staffSql = sessionInsertSql('northwind-synthetic', savedSession);
+    assert.ok(
+      staffSql.includes(
+        `'${activationAdmin.ordinaryStaff.personId}', 'staff', '${activationAdmin.ordinaryStaff.accountId}'`,
+      ),
+    );
+    const adminSql = adminSessionInsertSql('northwind-synthetic', adminSession);
+    assert.ok(
+      adminSql.includes(
+        `'${activationAdmin.admin.personId}', 'staff', '${activationAdmin.admin.accountId}'`,
+      ),
+    );
+    assert.deepEqual(activationAdmin.catalog, proofs.catalog);
+    assert.deepEqual(activationAdmin.suggested, proofs.suggested);
+    assert.equal(activationAdmin.rollbackRef, 'synthetic:rollback');
+    assert.ok(activationAdmin.catalog.some((entry) => entry.validity === 'revoked'));
+    assert.equal(path, join(runtimeDir, 'admin-cookie.json'));
+    const handed = JSON.parse(readFileSync(path, 'utf8'));
+    assert.equal(handed.cookie, adminSecrets.cookie);
+    assert.equal(handed.csrf, adminSecrets.csrf);
+    assert.match(handed.url, /^http:\/\/127\.0\.0\.1:\d+\/api\/activation-admin\/snapshot$/);
+    const settings = readFileSync(join(runtimeDir, 'staff-instance.json'), 'utf8');
+    assert.ok(!settings.includes(adminSecrets.cookie) && !settings.includes(adminSecrets.csrf));
+  } finally {
+    rmSync(runtimeDir, { recursive: true });
+  }
+});
+test('administrator enrollment refuses an administrator who is ordinary staff, equal secrets, a bad id or a bad catalog, and writes no file', () => {
+  const { runtimeDir, target } = appOnlyFixture();
+  try {
+    const staff = { personId: 'np-morgan-lee', accountId: 'nsa-morgan-lee' };
+    for (const admin of [
+      { personId: 'np-morgan-lee', accountId: 'nsa-other' },
+      { personId: 'np-other', accountId: 'nsa-morgan-lee' },
+    ])
+      assert.throws(
+        () =>
+          enrollActivationAdmin(target, adminSession, adminSecrets, proofs, {
+            ordinaryStaff: staff,
+            activationAdmin: admin,
+          }),
+        /must differ from ordinary staff/,
+      );
+    assert.throws(
+      () =>
+        enrollActivationAdmin(
+          target,
+          adminSession,
+          { cookie: adminSecrets.cookie, csrf: adminSecrets.cookie },
+          proofs,
+        ),
+      /invalid administrator cookie or CSRF value/,
+    );
+    assert.throws(
+      () => enrollActivationAdmin(target, savedSession, adminSecrets, proofs),
+      /invalid synthetic administrator session id/,
+    );
+    assert.throws(
+      () => enrollActivationAdmin(target, adminSession, adminSecrets, { catalog: 'x' }),
+      /invalid activation proof catalog/,
+    );
+    assert.equal(existsSync(join(runtimeDir, 'admin-cookie.json')), false);
+  } finally {
+    rmSync(runtimeDir, { recursive: true });
+  }
+});
+test('app-only follows the kind of the fresh setup: journey and activation-admin databases are not mixed', async () => {
+  const journey = appOnlyFixture();
+  const admin = appOnlyFixture();
+  try {
+    saveInstanceSettings(journey.target, { sessionId: savedSession, wrongSigner: true });
+    saveInstanceSettings(admin.target, {
+      sessionId: savedSession,
+      wrongSigner: true,
+      adminSessionId: adminSession,
+    });
+    requireSetupKind(journey.target, true, false);
+    requireSetupKind(admin.target, true, true);
+    assert.throws(
+      () => requireSetupKind(journey.target, true, true),
+      /set up for the staff journey .*needs a fresh setup with --activation-admin/,
+    );
+    assert.throws(
+      () => requireSetupKind(admin.target, true, false),
+      /set up with --activation-admin .*restart it with --activation-admin/,
+    );
+    // Reuse is one read; a new session renews the administrator row in the same transaction.
+    assert.equal(await admin.resumeAdmin(), adminSession);
+    assert.equal(admin.calls.length, 1);
+    assert.doesNotMatch(admin.calls[0].input, /\b(INSERT|UPDATE|DELETE)\b/i);
+    const renewed = 'nsn-admin-journey-112233445566';
+    await admin.open(newSessionId, undefined, renewed);
+    assert.equal(admin.calls[1].input.match(/INSERT INTO identity\.auth_session/g).length, 2);
+    const saved = JSON.parse(readFileSync(join(admin.runtimeDir, 'staff-instance.json'), 'utf8'));
+    assert.equal(saved.adminSessionId, renewed);
+    await assert.rejects(journey.resumeAdmin(), /no administrator session/);
+    assert.equal(journey.calls.length, 0);
+  } finally {
+    rmSync(journey.runtimeDir, { recursive: true });
+    rmSync(admin.runtimeDir, { recursive: true });
+  }
+});
+test('a fresh --activation-admin setup accepts only an empty database and reads, never writes', async () => {
+  const database = (answers) => {
+    const asked = [];
+    return {
+      asked,
+      psql: async (sql) => {
+        asked.push(sql);
+        return answers[asked.length - 1];
+      },
+    };
+  };
+  const ok = (stdout) => ({ status: 0, stdout: `${stdout}\n`, stderr: '' });
+  // No journal table at all: one catalog read, accepted.
+  const brandNew = database([ok('0')]);
+  await requireEmptyDatabase(brandNew.psql);
+  assert.equal(brandNew.asked.length, 1);
+  // A journal with no rows: accepted.
+  const emptyJournal = database([ok('1'), ok('0')]);
+  await requireEmptyDatabase(emptyJournal.psql);
+  assert.equal(emptyJournal.asked.length, 2);
+  // A used database: refused with the reason and the way out.
+  const used = database([ok('1'), ok('54')]);
+  await assert.rejects(
+    requireEmptyDatabase(used.psql),
+    /needs an empty database, and this one has 54 applied migrations.*without capability events.*new volume/,
+  );
+  // An unreadable or odd answer is never taken for "empty".
+  for (const answers of [
+    [{ status: 1, stdout: '', stderr: 'down' }],
+    [ok('')],
+    [ok('1'), { status: 1, stdout: '', stderr: 'denied' }],
+    [ok('1'), ok('many')],
+  ])
+    await assert.rejects(
+      requireEmptyDatabase(database(answers).psql),
+      /could not inspect the database/,
+    );
+  for (const sql of [...brandNew.asked, ...emptyJournal.asked, ...used.asked]) {
+    assert.match(sql, /^SELECT count\(\*\) FROM /);
+    assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\b/i);
+  }
+});
+test('a fresh setup refuses to reseed over a capability event the seeds did not write', async () => {
+  const seeded = seededCapabilityEventIds(
+    readFileSync('infra/postgres/seed/005-capability-seed.sql', 'utf8'),
+    readFileSync('infra/postgres/staff-journey/capability-activation.sql', 'utf8'),
+  );
+  // Exactly the 31 seed events and the two journey activation events, no grant references.
+  assert.deepEqual(
+    seeded,
+    Array.from({ length: 33 }, (_, i) => `synthetic-cap-evt-${String(i + 1).padStart(4, '0')}`),
+  );
+  assert.throws(() => seededCapabilityEventIds('SELECT 1;'), /no seeded capability event ids/);
+
+  // A stand-in database: it evaluates the NOT IN list of the statement it is given.
+  const database = (eventIds) => {
+    const asked = [];
+    return {
+      asked,
+      psql: async (sql) => {
+        asked.push(sql);
+        const listed = new Set([...sql.matchAll(/'([^']+)'/g)].map((match) => match[1]));
+        const count = eventIds.filter((id) => !listed.has(id)).length;
+        return { status: 0, stdout: `${count}\n`, stderr: '' };
+      },
+    };
+  };
+  const clean = database(seeded);
+  await requireSeedOnlyCapabilityEvents(clean.psql, seeded);
+  // The console writes UUIDs; a test or fixture can write an id of the seeded shape.
+  for (const foreign of ['ba8044f4-7fe8-4145-af63-3d2992d217c1', 'synthetic-cap-evt-0201'])
+    await assert.rejects(
+      requireSeedOnlyCapabilityEvents(database([...seeded, foreign]).psql, seeded),
+      /holds 1 capability transitions that the seeds did not write.*without capability events.*new volume/,
+    );
+  for (const sql of clean.asked) {
+    assert.match(
+      sql,
+      /^SELECT count\(\*\) FROM platform_core\.capability_event\s+WHERE event_id NOT IN \(/,
+    );
+    assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\b/i);
+  }
+  // Nothing but well-formed ids reaches the statement, and an odd answer is never "clean".
+  const never = async () => assert.fail('no statement expected');
+  for (const ids of [undefined, [], ["x'; DROP TABLE t; --"], [...seeded, 'synthetic-cap-evt-1']])
+    await assert.rejects(
+      requireSeedOnlyCapabilityEvents(never, ids),
+      /seeded capability event ids required/,
+    );
+  for (const bad of [
+    { status: 1, stdout: '', stderr: 'down' },
+    { status: 0, stdout: '\n', stderr: '' },
+    { status: 0, stdout: 'none\n', stderr: '' },
+  ])
+    await assert.rejects(
+      requireSeedOnlyCapabilityEvents(async () => bad, seeded),
+      /could not inspect the capability event log/,
+    );
 });

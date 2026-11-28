@@ -4,13 +4,27 @@ import process from 'node:process';
 import console from 'node:console';
 import { setTimeout, clearTimeout } from 'node:timers';
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
 import { connect } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { loadTarget, sanitizedEnvironment, verifyPins } from './local-staff/config.mjs';
+import { loadTarget, readJson, sanitizedEnvironment, verifyPins } from './local-staff/config.mjs';
 import { validateRetainedContainer } from './local-staff/resources.mjs';
-import { resumeInstance, saveInstanceSettings } from './local-staff/app-only.mjs';
+import {
+  checkActivationProofs,
+  enrollActivationAdmin,
+  enrollMember,
+  openNewSession,
+  requireEmptyDatabase,
+  requireSeedOnlyCapabilityEvents,
+  seededCapabilityEventIds,
+  requireSetupKind,
+  resumeAdminSession,
+  resumeInstance,
+  resumeMemberSession,
+  saveInstanceSettings,
+  sessionRowsSql,
+} from './local-staff/app-only.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const tenantId = 'northwind-synthetic';
@@ -20,6 +34,13 @@ const withSigner = options.includes('--wrong-signer');
 // Start the app again on the retained database and object store: no Compose start, no
 // migration, no seed and no new session row. Needs an earlier fresh setup of the same target.
 const appOnly = options.includes('--app-only');
+// With --app-only: write one new session row, because the saved one idle-expires after 300 s.
+const newSession = options.includes('--new-session');
+// Enroll one synthetic member portal session next to the staff session. Off: /member is 404.
+const withMember = options.includes('--member');
+// A separate kind of launch from the staff journey: enroll the synthetic activation administrator
+// and skip the journey capability activation, so the console has a transition left to approve.
+const withAdmin = options.includes('--activation-admin');
 // Explicit pilot mode: caller identity is the agent-ports claim owner, not a Factory admission.
 const pilot = options.includes('--pilot');
 let target;
@@ -299,14 +320,23 @@ try {
   if (
     remaining.some(
       (o) =>
-        !['--wrong-signer', '--install', '--fetch-dependencies', '--app-only', '--pilot'].includes(
-          o,
-        ),
+        ![
+          '--wrong-signer',
+          '--install',
+          '--fetch-dependencies',
+          '--app-only',
+          '--new-session',
+          '--member',
+          '--activation-admin',
+          '--pilot',
+        ].includes(o),
     )
   )
     throw new Error('unknown option');
   if (appOnly && remaining.includes('--install'))
     throw new Error('--app-only installs and builds nothing; it cannot be combined with --install');
+  if (newSession && !appOnly)
+    throw new Error('--new-session requires --app-only; a fresh setup already creates a session');
   if (remaining.includes('--fetch-dependencies') && !remaining.includes('--install'))
     throw new Error('--fetch-dependencies requires --install');
   target = loadTarget(options[configIndex + 1], root, process.env.CODEX_THREAD_ID, { pilot });
@@ -496,14 +526,46 @@ async function loadTools() {
 
 let seedPaths, psqlArguments, runMigrationsAsync, migrations, seeds, activation;
 let sessionId;
-if (appOnly) {
+let memberSessionId;
+let adminSessionId;
+const newId = (kind) => `nsn-${kind}-journey-${randomBytes(6).toString('hex')}`;
+// The fixed synthetic proof catalog, read before any effect.
+let adminProofs;
+if (withAdmin) {
   try {
-    sessionId = await resumeInstance({ target, tenantId, wrongSigner: withSigner, compose, run });
+    adminProofs = checkActivationProofs(
+      readJson(join(root, 'tools/scripts/local-staff/activation-admin-catalog.json')),
+    );
   } catch (error) {
     fail(error.message);
   }
+}
+if (appOnly) {
+  try {
+    const resume = { target, tenantId, wrongSigner: withSigner, compose, run };
+    sessionId = await resumeInstance(resume);
+    requireSetupKind(target, withSigner, withAdmin);
+    if (newSession) {
+      if (withMember) memberSessionId = newId('member');
+      if (withAdmin) adminSessionId = newId('admin');
+      sessionId = await openNewSession({
+        ...resume,
+        sessionId: newId('staff'),
+        memberSessionId,
+        adminSessionId,
+      });
+    } else {
+      if (withMember) memberSessionId = await resumeMemberSession(resume);
+      if (withAdmin) adminSessionId = await resumeAdminSession(resume);
+    }
+  } catch (error) {
+    fail(error.message);
+  }
+  const rows = 1 + (withMember ? 1 : 0) + (withAdmin ? 1 : 0);
   console.log(
-    `App-only restart on retained ${project}: no Compose start, migration, seed or session insert; reusing session ${sessionId}.`,
+    newSession
+      ? `App-only restart on retained ${project} with a new session ${sessionId}: ${rows === 1 ? 'one session row' : `${rows} session rows`} inserted; no Compose start, migration or seed.`
+      : `App-only restart on retained ${project}: no Compose start, migration, seed or session insert; reusing session ${sessionId}.`,
   );
 } else {
   if (options.includes('--install')) {
@@ -543,7 +605,9 @@ if (appOnly) {
   activation = readFileSync(join(root, capabilityActivation));
   tools.activePsqlSql(activation.toString('utf8'));
   verifyPins(root, target.sourcePins, [...seedPaths, capabilityActivation]);
-  sessionId = `nsn-staff-journey-${randomBytes(6).toString('hex')}`;
+  sessionId = newId('staff');
+  if (withMember) memberSessionId = newId('member');
+  if (withAdmin) adminSessionId = newId('admin');
 }
 const webRoot = join(root, 'apps/web/dist');
 const serverEntry = join(root, 'apps/server/dist/staff-main.js');
@@ -614,6 +678,14 @@ if (!appOnly) {
   );
   await validateRetainedResources(true);
 
+  // An activation-admin setup never reseeds a used database (see requireEmptyDatabase).
+  if (withAdmin) {
+    try {
+      await requireEmptyDatabase((sql) => psql(sql, psqlArguments));
+    } catch (error) {
+      fail(error.message);
+    }
+  }
   console.log(`Applying ${migrations.length} migrations...`);
   const report = await runMigrationsAsync(migrations, (sql) => psql(sql, psqlArguments));
   console.log(`Migrations: ${report.applied} applied, ${report.skipped} already applied.`);
@@ -633,12 +705,30 @@ if (!appOnly) {
     fail(`this database holds an earlier capability activation. Use a new volume for ${project}.`);
   }
 
+  // No reseed over a transition made at run time (see requireSeedOnlyCapabilityEvents).
+  try {
+    const capabilitySeed = seeds.find((seed) => seed.path.endsWith('005-capability-seed.sql'));
+    if (!capabilitySeed) throw new Error('the capability seed is not in the seed list');
+    await requireSeedOnlyCapabilityEvents(
+      (sql) => psql(sql, psqlArguments),
+      seededCapabilityEventIds(capabilitySeed.sql.toString('utf8'), activation.toString('utf8')),
+    );
+  } catch (error) {
+    fail(error.message);
+  }
   console.log(`Applying ${seeds.length} synthetic seed files...`);
   for (const seed of seeds) required(await psql(seed.sql, psqlArguments), seed.path);
 
-  // On every run: re-seeding resets these grants, and this file restores them.
-  console.log('Applying the journey capability activation...');
-  required(await psql(activation, psqlArguments), capabilityActivation);
+  // On every run: re-seeding resets these grants, and this file restores them. An
+  // activation-admin launch leaves them scaffolded for the console to transition.
+  if (withAdmin)
+    console.log(
+      'Skipping the journey capability activation (--activation-admin): documents.intake stays scaffolded, so the staff journey would refuse at filing on this database.',
+    );
+  else {
+    console.log('Applying the journey capability activation...');
+    required(await psql(activation, psqlArguments), capabilityActivation);
+  }
 
   required(
     await run(target.tools.compose, [
@@ -653,22 +743,45 @@ if (!appOnly) {
     'bucket setup',
   );
 
-  // Written with the host clock: the server compares against it, and a database clock running
-  // ahead would make a fresh session look like it comes from the future.
-  const startedAt = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
-  required(
-    await psql(
-      `INSERT INTO identity.auth_session
-       (tenant_id, session_id, person_id, principal, staff_account_id, device_id,
-        assurance, status, created_at, last_activity_at, step_up_at, revoked_reason, synthetic)
-     VALUES ('${tenantId}', '${sessionId}', 'np-morgan-lee', 'staff', 'nsa-morgan-lee',
-             'nde-morgan-workstation', 'aal2', 'active', '${startedAt}', '${startedAt}',
-             NULL, NULL, true);`,
-      psqlArguments,
-    ),
-    'synthetic session',
+  const sessions = { sessionId, memberSessionId, adminSessionId };
+  required(await psql(sessionRowsSql(tenantId, sessions), psqlArguments), 'synthetic sessions');
+  saveInstanceSettings(target, { ...sessions, wrongSigner: withSigner });
+}
+
+// Only the web app gets the member and administrator blocks; the wrong-signer app verifies
+// someone else. A file left by a killed earlier launch is cleared when its switch is off.
+if (!withAdmin) rmSync(join(target.runtimeDir, 'admin-cookie.json'), { force: true });
+else {
+  const enrolled = enrollActivationAdmin(
+    target,
+    adminSessionId,
+    { cookie: randomBytes(32).toString('hex'), csrf: randomBytes(32).toString('hex') },
+    adminProofs,
   );
-  saveInstanceSettings(target, { sessionId, wrongSigner: withSigner });
+  config.activationAdmin = enrolled.activationAdmin;
+  process.on('exit', () => rmSync(enrolled.path, { force: true }));
+  console.log(
+    `Activation administrator enrolled (session ${adminSessionId}); the cookie and CSRF values for this launch are in ${enrolled.path}`,
+  );
+  if (appOnly && !newSession)
+    console.log(
+      'The reused administrator session locks after its idle limit; if the console answers 401, restart with --new-session.',
+    );
+}
+// Without --member, a cookie file left by a killed earlier launch is cleared.
+if (!withMember) rmSync(join(target.runtimeDir, 'member-cookie.json'), { force: true });
+else {
+  const enrolled = enrollMember(target, memberSessionId, randomBytes(32).toString('base64url'));
+  config.member = enrolled.member;
+  // The value is useless once this launcher's app is gone; do not leave it behind.
+  process.on('exit', () => rmSync(enrolled.path, { force: true }));
+  console.log(
+    `Member portal enrolled (session ${memberSessionId}); the ph_member cookie value for this launch is in ${enrolled.path}`,
+  );
+  if (appOnly && !newSession)
+    console.log(
+      'The reused member session locks after its idle limit; if /member answers 401, restart with --new-session.',
+    );
 }
 
 console.log(`PostgreSQL and MinIO keep running. To stop them: docker compose -p ${project} stop`);
