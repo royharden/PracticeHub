@@ -13,6 +13,7 @@
     "up": "pnpm build && node dist/cli.js up",
     "migrate": "pnpm build && node dist/cli.js migrate",
     "seed": "pnpm build && node dist/cli.js seed",
+    "test-db": "pnpm build && node dist/cli.js test-db",
     "test:local": "pnpm build && node dist/cli.js test",
     "down": "pnpm build && node dist/cli.js down",
     "reset": "pnpm build && node dist/cli.js reset",

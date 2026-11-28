@@ -30,6 +30,12 @@ import {
   type LaneConfiguration,
   type PinnedFile,
 } from './compose-config.js';
+import {
+  createOwnedCli,
+  ownedActions,
+  ownedTargetRequired,
+  type OwnedCliDependencies,
+} from './owned-target.js';
 
 /** Seed order for every local route. */
 export const localSeedPaths = [
@@ -2086,6 +2092,9 @@ export function createLocalCli(
       case 'test':
         await testLocal();
         break;
+      case 'test-db':
+        // Only the owned-target route (dispatchLocalCli) runs module database tests.
+        throw new Error(ownedTargetRequired);
       case 'sim':
         await sim(argv[1], argv[2] ?? 'X-00');
         break;
@@ -2203,21 +2212,62 @@ export async function runLocalCliExecutable(operation: () => Promise<void>): Pro
   }
 }
 
+const pinnedLaneVariables = [
+  'PRACTICEHUB_LANE_PATH',
+  'PRACTICEHUB_LANE_SHA256',
+  'PRACTICEHUB_MIGRATION_BINDING_PATH',
+  'PRACTICEHUB_MIGRATION_BINDING_SHA256',
+] as const;
+
+/** `migrate`, `seed`, `up`/`provision` and `test-db` run in owned-target mode from the command line. */
+export function isOwnedLocalAction(argv: readonly string[]): boolean {
+  const action = argv[0] ?? '';
+  if (!(ownedActions as readonly string[]).includes(action)) return false;
+  // Bare-port seed and teardown keep their own unconditional refusals.
+  return !(action === 'seed' && (argv[1] === 'teardown' || argv[1]?.startsWith('127.0.0.1:')));
+}
+
+/**
+ * Command-line routing. The four owned actions need PRACTICEHUB_LOCAL_TARGET and never fall
+ * back to the pinned lane; setting both is refused rather than choosing one. Everything else
+ * (doctor, test, sim, down, reset, bare-port seed) keeps the existing route.
+ */
+export async function dispatchLocalCli(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  owned: Omit<OwnedCliDependencies, 'env' | 'root' | 'seedPaths'> & { readonly root?: string } = {},
+): Promise<void> {
+  if (isOwnedLocalAction(argv)) {
+    if (!env['PRACTICEHUB_LOCAL_TARGET']) throw new Error(ownedTargetRequired);
+    const mixed = pinnedLaneVariables.filter((name) => env[name] !== undefined);
+    if (mixed.length)
+      throw new Error(
+        `Owned local target cannot be combined with ${mixed.join(', ')}; unset them. No commands issued`,
+      );
+    await createOwnedCli({
+      ...owned,
+      env,
+      root: owned.root ?? repoRoot,
+      seedPaths: localSeedPaths,
+    }).main(argv);
+    return;
+  }
+  await createLocalCli(spawnSync, fetch, env['PRACTICEHUB_COMPOSE_OVERRIDE'], {
+    ...loadMigrationBinding(
+      env['PRACTICEHUB_MIGRATION_BINDING_PATH'],
+      env['PRACTICEHUB_MIGRATION_BINDING_SHA256'],
+    ),
+    ...(env['PRACTICEHUB_LANE_PATH'] && env['PRACTICEHUB_LANE_SHA256']
+      ? {
+          laneBinding: {
+            path: env['PRACTICEHUB_LANE_PATH'],
+            sha256: env['PRACTICEHUB_LANE_SHA256'],
+          },
+        }
+      : {}),
+  }).main(argv);
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await runLocalCliExecutable(async () => {
-    await createLocalCli(spawnSync, fetch, process.env['PRACTICEHUB_COMPOSE_OVERRIDE'], {
-      ...loadMigrationBinding(
-        process.env['PRACTICEHUB_MIGRATION_BINDING_PATH'],
-        process.env['PRACTICEHUB_MIGRATION_BINDING_SHA256'],
-      ),
-      ...(process.env['PRACTICEHUB_LANE_PATH'] && process.env['PRACTICEHUB_LANE_SHA256']
-        ? {
-            laneBinding: {
-              path: process.env['PRACTICEHUB_LANE_PATH'],
-              sha256: process.env['PRACTICEHUB_LANE_SHA256'],
-            },
-          }
-        : {}),
-    }).main(process.argv.slice(2));
-  });
+  await runLocalCliExecutable(() => dispatchLocalCli(process.argv.slice(2)));
 }

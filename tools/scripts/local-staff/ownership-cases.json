@@ -1,0 +1,121 @@
+{
+  "schema": 1,
+  "note": "Shared contract for the local ownership check. The launcher suite (tools/scripts/local-staff.test.mjs) and the local-tools suite (tools/local-tools/src/owned-target.test.ts) each run every row against their own validator. '$ROOT' is replaced by the suite's checkout root; config.sourceRoot, config.runtimeDir and config.tools are filled in by the suite. Each case applies its edits to a fresh copy of base and must throw a message matching 'message'.",
+  "base": {
+    "config": {
+      "schema": 1,
+      "synthetic": true,
+      "instance": "paired-dl01-staff",
+      "owner": "PracticeHub-Test",
+      "maxRunSeconds": 300,
+      "subnet": "10.245.100.0/28",
+      "sourcePins": { "package.json": "pin" }
+    },
+    "claim": {
+      "project": "ph",
+      "instance": "paired-dl01-staff",
+      "legacy": false,
+      "mode": "slot",
+      "status": "reserved",
+      "owner": { "callsign": "PracticeHub-Test", "cwd": "$ROOT", "id": "0203" },
+      "bind": "127.0.0.1",
+      "names": { "compose_project": "ph-paired-dl01-staff" },
+      "ports": { "db": 20010, "sim": 20011, "web": 20012, "console": 20013, "signer": 20014 }
+    },
+    "project": { "code": "ph", "block_start": 20000, "block_size": 100 }
+  },
+  "cases": [
+    {
+      "name": "refuses a claim held by a foreign owner",
+      "edits": [{ "on": "claim", "path": ["owner", "callsign"], "value": "PracticeHub-Other" }],
+      "message": "foreign owner/source"
+    },
+    {
+      "name": "refuses a claim made from a foreign source root",
+      "edits": [
+        { "on": "claim", "path": ["owner", "cwd"], "value": "C:/elsewhere/other-checkout" }
+      ],
+      "message": "foreign owner/source"
+    },
+    {
+      "name": "refuses a launcher running from a foreign source root",
+      "edits": [{ "on": "root", "value": "C:/elsewhere/other-checkout" }],
+      "message": "foreign source root"
+    },
+    {
+      "name": "refuses a non-loopback claim",
+      "edits": [{ "on": "claim", "path": ["bind"], "value": "0.0.0.0" }],
+      "message": "loopback claim required"
+    },
+    {
+      "name": "refuses a port outside the ph block",
+      "edits": [{ "on": "claim", "path": ["ports", "db"], "value": 20130 }],
+      "message": "invalid, duplicate or foreign port"
+    },
+    {
+      "name": "refuses a duplicate port",
+      "edits": [{ "on": "claim", "path": ["ports", "sim"], "value": 20010 }],
+      "message": "invalid, duplicate or foreign port"
+    },
+    {
+      "name": "refuses a held claim",
+      "edits": [{ "on": "claim", "path": ["status"], "value": "held" }],
+      "message": "held, unknown or released"
+    },
+    {
+      "name": "refuses a quarantined claim",
+      "edits": [{ "on": "claim", "path": ["status"], "value": "quarantined" }],
+      "message": "held, unknown or released"
+    },
+    {
+      "name": "refuses a released claim",
+      "edits": [{ "on": "claim", "path": ["status"], "value": "released" }],
+      "message": "held, unknown or released"
+    },
+    {
+      "name": "refuses a claim without a named owner",
+      "edits": [{ "on": "claim", "path": ["owner", "callsign"], "value": "" }],
+      "message": "named owner"
+    },
+    {
+      "name": "refuses a legacy claim",
+      "edits": [{ "on": "claim", "path": ["legacy"], "value": true }],
+      "message": "fresh slot claim required"
+    },
+    {
+      "name": "refuses an unbounded run time",
+      "edits": [{ "on": "config", "path": ["maxRunSeconds"], "value": 0 }],
+      "message": "finite run duration"
+    },
+    {
+      "name": "refuses missing tools",
+      "edits": [{ "on": "config", "path": ["tools", "docker"], "delete": true }],
+      "message": "installed absolute tool required: docker"
+    },
+    {
+      "name": "refuses an unsafe instance name",
+      "edits": [{ "on": "config", "path": ["instance"], "value": "../paired-dl01-staff" }],
+      "message": "invalid instance"
+    },
+    {
+      "name": "refuses empty source pins",
+      "edits": [{ "on": "config", "path": ["sourcePins"], "value": {} }],
+      "message": "approved source pins required"
+    },
+    {
+      "name": "refuses a target that is not marked synthetic",
+      "edits": [{ "on": "config", "path": ["synthetic"], "value": false }],
+      "message": "explicit synthetic target required"
+    },
+    {
+      "name": "refuses a claim for another compose project",
+      "edits": [{ "on": "claim", "path": ["names", "compose_project"], "value": "practicehub" }],
+      "message": "invalid compose identity"
+    },
+    {
+      "name": "refuses a claim from another ledger project",
+      "edits": [{ "on": "claim", "path": ["project"], "value": "hx" }],
+      "message": "PracticeHub ledger required"
+    }
+  ]
+}

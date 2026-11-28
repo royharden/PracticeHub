@@ -34,6 +34,7 @@
     "local:migrate": "pnpm --filter @practicehub/local-tools run migrate",
     "local:seed": "pnpm --filter @practicehub/local-tools run seed",
     "local:test": "pnpm --filter @practicehub/local-tools run test:local",
+    "local:test-db": "pnpm --filter @practicehub/local-tools run test-db",
     "local:down": "pnpm --filter @practicehub/local-tools run down",
     "local:reset": "pnpm --filter @practicehub/local-tools run reset",
     "sim": "pnpm --filter @practicehub/local-tools run sim",
