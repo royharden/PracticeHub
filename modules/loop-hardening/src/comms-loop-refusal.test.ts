@@ -113,4 +113,82 @@ describe('comms loop binding: consent refused at the send', () => {
     expect(product.evidenceRefs).toContain('exception:CPaaS_EFFECT_BEFORE_CONSENT_REFUSAL');
     expect(product.correlationExact).toBe(true);
   });
+
+  it.each([
+    ['another tenant', { tenantId: 'riverbend-synthetic' }],
+    ['another person', { personRef: 'wp033-person-2' }],
+    ['another purpose', { purpose: 'marketing' as const }],
+    [
+      'a scope key that disagrees with its own channel and purpose',
+      { scopeKey: 'communication|channel=sms|purpose=marketing' },
+    ],
+  ])(
+    'a reader that returns the row of %s: nothing is sent, the refusal is recorded, and a named owner holds the misbinding',
+    async (_name, overrides) => {
+      const engine = new VendorSimEngine({ rails: [twilioSim] });
+      const foreign: ConsentStateRow = { ...optedOut, currentState: 'opted_in', ...overrides };
+      const binding = new CommsLoopBinding(engine, 'wp033-misbound-message', () => foreign);
+      await binding.dispatch();
+      await binding.settle();
+      const product = binding.productObservation();
+      expect(engine.snapshot().effects).toEqual([]);
+      expect(product.state).toBe('consent-refused');
+      expect(product.ownedException?.reason).toBe('CONSENT_READ_MISBOUND');
+      expect(product.evidenceRefs).toContain('exception:CONSENT_READ_MISBOUND');
+      expect(product.evidenceRefs.some((ref) => ref.startsWith('consent-audit:'))).toBe(true);
+      expect(product.correlationExact).toBe(true);
+    },
+  );
+
+  it('killed before the effect, reader misbound on recovery: recovery ends with a recorded outcome, not an error', async () => {
+    const engine = new VendorSimEngine({ rails: [twilioSim] });
+    engine.controller.armScenario({
+      railId: 'RAIL-003',
+      primitiveId: 'X-02',
+      dataPolicy: 'synthetic-only',
+      options: { killPoint: 'before-effect' },
+    });
+    let misbound = false;
+    const good: ConsentStateRow = { ...optedOut, currentState: 'opted_in', lastEventId: 'c-1' };
+    const binding = new CommsLoopBinding(engine, 'wp033-misbound-recovery', () =>
+      misbound ? { ...good, tenantId: 'riverbend-synthetic' } : good,
+    );
+    await expect(binding.dispatch()).rejects.toBeInstanceOf(SimProcessKill);
+    misbound = true;
+    await binding.recover('before-effect');
+    await binding.settle();
+    const product = binding.productObservation();
+    expect(engine.snapshot().effects).toEqual([]);
+    expect(product.state).toBe('consent-refused');
+    expect(product.ownedException?.reason).toBe('CONSENT_READ_MISBOUND');
+  });
+
+  it('killed after the receipt, reader misbound on recovery: the sent message settles to delivered and the misbinding stays owned work', async () => {
+    const engine = new VendorSimEngine({ rails: [twilioSim] });
+    engine.controller.armScenario({
+      railId: 'RAIL-003',
+      primitiveId: 'X-02',
+      dataPolicy: 'synthetic-only',
+      options: { killPoint: 'after-receipt' },
+    });
+    let misbound = false;
+    const good: ConsentStateRow = { ...optedOut, currentState: 'opted_in', lastEventId: 'c-1' };
+    const binding = new CommsLoopBinding(engine, 'wp033-misbound-after-receipt', () =>
+      misbound ? { ...good, tenantId: 'riverbend-synthetic' } : good,
+    );
+    await expect(binding.dispatch()).rejects.toBeInstanceOf(SimProcessKill);
+    expect(engine.snapshot().effects).toHaveLength(1);
+    const attempts = engine.snapshot().effects[0]?.attempts;
+    misbound = true;
+    await binding.recover('after-receipt');
+    await binding.settle();
+    const product = binding.productObservation();
+    expect(engine.snapshot().effects).toHaveLength(1);
+    expect(engine.snapshot().effects[0]?.attempts).toBe(attempts);
+    expect(product.state).toBe('delivered');
+    expect(product.ownedException?.reason).toBe('CONSENT_READ_MISBOUND');
+    expect(product.evidenceRefs).toContain('exception:CONSENT_READ_MISBOUND');
+    expect(product.evidenceRefs).toContain('exception:CPaaS_EFFECT_BEFORE_CONSENT_REFUSAL');
+    expect(product.correlationExact).toBe(true);
+  });
 });

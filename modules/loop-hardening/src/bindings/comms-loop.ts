@@ -1,4 +1,4 @@
-import type { ConsentStateRow } from '@practicehub/consent';
+import { canonicalConsentScopeKey, type ConsentStateRow } from '@practicehub/consent';
 import {
   openThread,
   reconcileDelivery,
@@ -219,7 +219,7 @@ export class CommsLoopBinding implements LoopBinding {
         this.#consentAudits.push(audit.correlationRef);
         return Promise.resolve();
       },
-      readConsentAtAttempt: (scope) => Promise.resolve(this.readConsent(scope)),
+      readConsentAtAttempt: (scope) => this.readOwnConsent(scope),
       // The synthetic loop has one fixed instant.
       now: () => occurredAt,
       appendTaskEventsOnce: (tenantId, idempotencyKey, events) => {
@@ -231,6 +231,35 @@ export class CommsLoopBinding implements LoopBinding {
         return Promise.resolve();
       },
     };
+  }
+
+  /**
+   * The reader's row must be for exactly the scope that was asked for. A row for another
+   * tenant, person, channel or purpose is a misbound reader: it is recorded as an owned
+   * exception and treated as nothing on record, so the send is refused and that refusal is
+   * recorded, instead of an error that leaves no outcome behind.
+   */
+  private async readOwnConsent(scope: ConsentAttemptScope): Promise<ConsentStateRow | null> {
+    const row = this.readConsent(scope);
+    if (
+      row === null ||
+      (row.tenantId === scope.tenantId &&
+        row.personRef === scope.personRef &&
+        row.scopeType === 'communication' &&
+        row.channel === scope.channel &&
+        row.purpose === scope.purpose &&
+        row.scopeKey ===
+          canonicalConsentScopeKey({
+            channel: scope.channel,
+            purpose: scope.purpose,
+            type: 'communication',
+          }))
+    ) {
+      return row;
+    }
+    await this.holdUnknown('CONSENT_READ_MISBOUND');
+    this.#exceptionEvidence.push('exception:CONSENT_READ_MISBOUND');
+    return null;
   }
 
   /**
@@ -301,7 +330,11 @@ export class CommsLoopBinding implements LoopBinding {
     )?.deliveryState;
     if (before !== 'delivered' && after === 'delivered') this.#transitionCount += 1;
     this.#receiptEvidence.push(`${receipt.receiptRef}:${String(receipt.sequence)}`);
-    this.#ownedException = undefined;
+    // A receipt settles delivery uncertainty. It does not repair a misbound consent reader:
+    // that stays owned work until someone fixes the binding.
+    if (this.#ownedException?.reason !== 'CONSENT_READ_MISBOUND') {
+      this.#ownedException = undefined;
+    }
   }
 
   private async holdUnknown(reason: string): Promise<void> {
