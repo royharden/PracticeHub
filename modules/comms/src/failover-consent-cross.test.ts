@@ -185,6 +185,7 @@ async function run(options: {
   const ports: SendPorts = {
     persistIntent: () => Promise.resolve({ created: true, state: 'prepared' }),
     claimIntent: () => Promise.resolve(true),
+    nextAttemptOrdinal: () => Promise.resolve(1),
     loadFacts: ({ railId }) => {
       currentRail = railId;
       reach('facts', railId);

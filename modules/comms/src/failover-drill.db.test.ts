@@ -25,6 +25,7 @@ import {
 } from './send-orchestrator.js';
 import {
   claimIntent,
+  nextAttemptOrdinal,
   loadIntentView,
   persistIntent,
   recordAttempt,
@@ -215,8 +216,9 @@ function eligibility(railId: RailId): RailEligibility {
 function answer(
   railId: RailId,
   request: RailSendRequest,
-  effectState: 'landed' | 'not-landed',
+  outcome: 'landed' | 'not-landed' | 'throttled',
 ): ProviderResult {
+  const effectState = outcome === 'landed' ? 'landed' : 'not-landed';
   return {
     providerClass: railContracts[railId].providerClass,
     providerContractVersion: railContracts[railId].contractVersion,
@@ -224,10 +226,11 @@ function answer(
     attemptId: request.attemptId,
     effectKey: `effect:${request.attemptId}`,
     receiptRef: null,
-    status: effectState === 'landed' ? 'accepted' : 'unavailable',
+    status:
+      outcome === 'landed' ? 'accepted' : outcome === 'throttled' ? 'throttled' : 'unavailable',
     effectState,
     requiresReconciliation: false,
-    retryAfterSeconds: null,
+    retryAfterSeconds: outcome === 'throttled' ? 120 : null,
     synthetic: true,
   };
 }
@@ -239,7 +242,7 @@ function world(thread: ThreadV2, start: string) {
     consent: optedIn as ConsentStateRow | null,
     directives: [] as SuppressionDirective[],
     template: careTemplate,
-    primaryOutcome: 'not-landed' as 'landed' | 'not-landed',
+    primaryOutcome: 'not-landed' as 'landed' | 'not-landed' | 'throttled',
     /** Runs while the primary rail is answering. */
     duringPrimary: (): void => undefined,
   };
@@ -255,6 +258,7 @@ function world(thread: ThreadV2, start: string) {
   const ports: SendPorts = {
     persistIntent: (intent) => persistIntent(app, intent),
     claimIntent: (intent) => claimIntent(app, key(intent)),
+    nextAttemptOrdinal: ({ intent, railId }) => nextAttemptOrdinal(app, { ...key(intent), railId }),
     loadFacts: () =>
       Promise.resolve({
         consentState: state.consent,
@@ -512,6 +516,42 @@ describe('WP-044 second-rail failover drill (prepared database)', () => {
     });
     expect(railsCalled(w)).toEqual(['RAIL-003']);
     expect((await stored(intent)).intent).toMatchObject({ state: 'deferred' });
+  });
+});
+
+describe('WP-044 retry after a throttled answer (prepared database)', () => {
+  it('REQ-COMM-043 EX2: the retry is a new attempt row on the same rail, the store accepts it, and the intent lands', async () => {
+    const thread = await seedThread('throttled');
+    const intent = intentFor(thread);
+    const w = world(thread, MORNING);
+    w.state.primaryOutcome = 'throttled';
+
+    const first = await w.run(intent);
+    expect(first).toMatchObject({ outcome: 'retry', retryAfterSeconds: 120 });
+    expect(await stored(intent)).toMatchObject({
+      intent: { state: 'deferred', state_reason: 'throttled' },
+      attempts: ['RAIL-003:throttled:not-landed'],
+    });
+
+    w.state.primaryOutcome = 'landed';
+    w.state.clock = '2026-09-12T14:02:00Z';
+    const retry = await w.run(intent);
+    expect(retry.outcome).toBe('primary');
+    const ids = w.requests.map((entry) => entry.request.attemptId);
+    expect(ids).toEqual([
+      JSON.stringify([tenantId, intent.idempotencyKey, 'RAIL-003', 1]),
+      JSON.stringify([tenantId, intent.idempotencyKey, 'RAIL-003', 2]),
+    ]);
+    const rows = await owner.query(
+      `SELECT attempt_id, provider_status FROM comms.send_attempt
+        WHERE tenant_id = $1 AND idempotency_key = $2 ORDER BY occurred_at, attempt_id`,
+      [tenantId, intent.idempotencyKey],
+    );
+    expect(rows.rows.map((row) => [row['attempt_id'], row['provider_status']])).toEqual([
+      [ids[0], 'throttled'],
+      [ids[1], 'accepted'],
+    ]);
+    expect((await stored(intent)).intent).toMatchObject({ state: 'landed' });
   });
 });
 

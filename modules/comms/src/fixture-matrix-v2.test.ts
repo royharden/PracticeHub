@@ -634,6 +634,8 @@ async function drive(scenario: Drive = {}): Promise<Trace> {
       return scenario.persisted ?? { created: true, state: 'prepared' };
     },
     // The store's compare-and-set: only a prepared or deferred intent is claimable.
+    // Each probe makes one run of one intent: nothing is recorded before it.
+    nextAttemptOrdinal: async () => 1,
     claimIntent: async () => {
       calls.push('claim');
       const state = scenario.persisted?.state ?? 'prepared';

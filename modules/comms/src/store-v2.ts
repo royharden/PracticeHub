@@ -162,6 +162,23 @@ export async function claimIntent(
   return claimed.rows[0] !== undefined;
 }
 
+/** Attempts already recorded for this intent on this rail, plus one (the next ordinal). */
+export async function nextAttemptOrdinal(
+  exec: Queryable,
+  input: {
+    readonly tenantId: string;
+    readonly idempotencyKey: string;
+    readonly railId: RailId;
+  },
+): Promise<number> {
+  const counted = await exec.query(
+    `SELECT count(*)::int AS n FROM comms.send_attempt
+      WHERE tenant_id = $1 AND idempotency_key = $2 AND rail_id = $3`,
+    [input.tenantId, input.idempotencyKey, input.railId],
+  );
+  return Number(counted.rows[0]?.['n'] ?? 0) + 1;
+}
+
 export async function recordAttempt(
   exec: Queryable,
   input: {

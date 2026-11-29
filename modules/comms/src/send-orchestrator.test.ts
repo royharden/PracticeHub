@@ -164,10 +164,13 @@ interface Scenario {
   readonly withSecondary?: boolean;
   readonly claim?: boolean;
   readonly secondaryStatus?: ProviderResult['status'];
+  /** Attempts already recorded per rail before this run (a retry after a throttled answer). */
+  readonly recorded?: Partial<Record<RailId, number>>;
 }
 
 async function run(scenario: Scenario = {}, sendIntent: SendIntent = intent) {
   const calls: string[] = [];
+  const attemptIds: string[] = [];
   const work: VisibleWorkRequest[] = [];
   const states: IntentState[] = [];
   let factCalls = 0;
@@ -185,6 +188,7 @@ async function run(scenario: Scenario = {}, sendIntent: SendIntent = intent) {
       return scenario.persisted ?? { created: true, state: 'prepared' };
     },
     claimIntent: async () => scenario.claim ?? true,
+    nextAttemptOrdinal: async ({ railId }) => (scenario.recorded?.[railId] ?? 0) + 1,
     loadFacts: async ({ railId }) => {
       factCalls += 1;
       calls.push(`facts:${railId}`);
@@ -221,6 +225,7 @@ async function run(scenario: Scenario = {}, sendIntent: SendIntent = intent) {
   const railFor = (railId: RailId, state: ProviderResult['effectState'] | undefined): SendRail => ({
     send: async (request: RailSendRequest) => {
       calls.push(`send:${railId}`);
+      attemptIds.push(request.attemptId);
       const base = providerResult(
         railId,
         request.attemptId,
@@ -242,7 +247,7 @@ async function run(scenario: Scenario = {}, sendIntent: SendIntent = intent) {
         ? null
         : { railId: 'RAIL-004', rail: railFor('RAIL-004', scenario.secondary) },
   });
-  return { out, calls, work, states };
+  return { out, calls, work, states, attemptIds };
 }
 
 describe('provider-neutral send orchestration', () => {
@@ -530,6 +535,50 @@ describe('provider-neutral send orchestration', () => {
         call === 2 ? { rails: [rail('RAIL-003', { baaCovered: false }), rail('RAIL-004')] } : {},
     });
     expect(out).toMatchObject({ outcome: 'blocked', denial: 'baa-ineligible' });
+    expect(calls.filter((call) => call.startsWith('send:'))).toEqual([]);
+  });
+
+  it('REQ-COMM-043 EX2: the retry after a throttled primary is a new attempt on the same rail and lands', async () => {
+    const first = await run({ primary: 'not-landed', primaryStatus: 'throttled' });
+    expect(first.out.outcome).toBe('retry');
+    expect(first.states).toEqual(['deferred']);
+    const retry = await run({
+      persisted: { created: false, state: 'deferred' },
+      recorded: { 'RAIL-003': 1 },
+    });
+    expect(retry.out.outcome).toBe('primary');
+    expect(retry.states).toEqual(['landed']);
+    expect(first.attemptIds).toEqual([JSON.stringify([tenantId, 'intent-1', 'RAIL-003', 1])]);
+    expect(retry.attemptIds).toEqual([JSON.stringify([tenantId, 'intent-1', 'RAIL-003', 2])]);
+  });
+
+  it('REQ-COMM-043 EX2: after a throttled secondary, the retry attempt ids on both rails are new', async () => {
+    const first = await run({
+      primary: 'not-landed',
+      secondary: 'not-landed',
+      secondaryStatus: 'throttled',
+    });
+    expect(first.out.outcome).toBe('retry');
+    const retry = await run({
+      primary: 'not-landed',
+      persisted: { created: false, state: 'deferred' },
+      recorded: { 'RAIL-003': 1, 'RAIL-004': 1 },
+    });
+    expect(retry.out.outcome).toBe('secondary');
+    expect(retry.attemptIds).toEqual([
+      JSON.stringify([tenantId, 'intent-1', 'RAIL-003', 2]),
+      JSON.stringify([tenantId, 'intent-1', 'RAIL-004', 2]),
+    ]);
+    expect(retry.attemptIds.some((id) => first.attemptIds.includes(id))).toBe(false);
+  });
+
+  it('a restart that finds an in-flight attempt reconciles the attempt that was never recorded', async () => {
+    const { out, calls } = await run({
+      persisted: { created: false, state: 'attempting' },
+      recorded: { 'RAIL-003': 1 },
+    });
+    expect(out.outcome).toBe('already-persisted');
+    expect(calls).toContain('reconcile:RAIL-003');
     expect(calls.filter((call) => call.startsWith('send:'))).toEqual([]);
   });
 });

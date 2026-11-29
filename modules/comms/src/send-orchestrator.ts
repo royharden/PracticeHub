@@ -56,6 +56,15 @@ export interface SendPorts {
   /** Atomic compare-and-set: prepared|deferred -> attempting. False when another
    * run already holds the intent; that run owns its effects. */
   claimIntent(intent: SendIntent): Promise<boolean>;
+  /**
+   * The attempts already recorded for this intent on this rail, plus one. Every send gets
+   * a fresh attempt id from it, so a retry after a throttled answer is a new attempt (a new
+   * provider idempotency key, a new attempt row), never a replay of the throttled one.
+   */
+  nextAttemptOrdinal(input: {
+    readonly intent: SendIntent;
+    readonly railId: RailId;
+  }): Promise<number>;
   loadFacts(input: {
     readonly intent: SendIntent;
     readonly railId: RailId;
@@ -195,7 +204,13 @@ export async function sendWithFailover(input: {
   });
 
   const persisted = await ports.persistIntent(intent);
-  const primaryAttemptId = attemptIdFor(intent, input.primary.railId, 1);
+  // On a restart that finds `attempting`, this is the attempt that may have been made but
+  // never recorded; otherwise it is the next attempt to make.
+  const primaryAttemptId = attemptIdFor(
+    intent,
+    input.primary.railId,
+    await ports.nextAttemptOrdinal({ intent, railId: input.primary.railId }),
+  );
 
   const work = async (kind: VisibleWorkKind, reason: string, evidenceRefs: readonly string[]) =>
     ports.openVisibleWork({
@@ -375,7 +390,11 @@ export async function sendWithFailover(input: {
   // Failover: a fresh preflight on the secondary at its own attempt instant.
   const secondaryRail = input.secondary;
   if (secondaryRail === null) return done('failed', { primary });
-  const secondaryAttemptId = attemptIdFor(intent, secondaryRail.railId, 1);
+  const secondaryAttemptId = attemptIdFor(
+    intent,
+    secondaryRail.railId,
+    await ports.nextAttemptOrdinal({ intent, railId: secondaryRail.railId }),
+  );
   const second = await decide(secondaryRail.railId, secondaryAttemptId);
   const primaryUpstream = first.facts.rails.find(
     (candidate) => candidate.railId === input.primary.railId,
