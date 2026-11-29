@@ -61,12 +61,12 @@ async function migrate(): Promise<void> {
     readFileSync(`${repoRoot}modules/platform-core/migrations/0001-tenancy.sql`, 'utf8'),
   );
   await owner.query(
-    readFileSync(`${repoRoot}infra/postgres/migrations/0032-scheduling.sql`, 'utf8'),
+    readFileSync(`${repoRoot}modules/scheduling/migrations/0076-scheduling-base.sql`, 'utf8'),
   );
   await owner.query(readFileSync(`${repoRoot}infra/postgres/seed/003-tenancy-seed.sql`, 'utf8'));
   await owner.query(readFileSync(`${repoRoot}infra/postgres/seed/031-scheduling-seed.sql`, 'utf8'));
   const inc2 = readFileSync(
-    `${repoRoot}infra/postgres/migrations/0034-scheduling-inc2.sql`,
+    `${repoRoot}modules/scheduling/migrations/0077-scheduling-inc2.sql`,
     'utf8',
   );
   await owner.query(inc2);
@@ -79,7 +79,12 @@ describe('WP-040 increment 2 app-role write path', () => {
     if (binding === undefined) {
       owner = new Client(ownerConfig);
       await owner.connect();
-      await migrate();
+      // A prepared database (migrated through the journal, then seeded) already has the
+      // scheduling schema; 0076 is not repeatable, so apply it only to a bare database.
+      const applied = await owner.query(
+        `SELECT to_regclass('sched.resource_reservation') IS NOT NULL AS applied`,
+      );
+      if (applied.rows[0]?.['applied'] !== true) await migrate();
       app = new Client(appConfig);
     } else {
       app = new Client(preparedAppConfig(binding));

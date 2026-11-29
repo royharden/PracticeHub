@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -6,10 +7,15 @@ import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
+// This suite applies, rolls back and reapplies the scheduling schema, so it never runs in the
+// prepared `practicehub` database. It creates its own throwaway database in the same Postgres
+// and drops it afterwards. Roles are cluster-wide, so the app-role checks stay real.
+const preparedDatabase = 'practicehub';
+const disposableDatabase = `ph_sched_disposable_${randomBytes(8).toString('hex')}`;
 const config = {
   host: process.env['PRACTICEHUB_DB_HOST'] ?? '127.0.0.1',
   port: Number(process.env['PRACTICEHUB_DB_PORT'] ?? '55432'),
-  database: 'practicehub',
+  database: disposableDatabase,
 };
 const ownerConfig = {
   ...config,
@@ -21,6 +27,7 @@ const appConfig = {
   user: 'practicehub_app',
   password: 'practicehub_app_synthetic_local',
 };
+let admin: Client;
 let owner: Client;
 let app: Client;
 
@@ -30,7 +37,7 @@ async function migrate(): Promise<void> {
     readFileSync(`${repoRoot}modules/platform-core/migrations/0001-tenancy.sql`, 'utf8'),
   );
   await owner.query(
-    readFileSync(`${repoRoot}infra/postgres/migrations/0032-scheduling.sql`, 'utf8'),
+    readFileSync(`${repoRoot}modules/scheduling/migrations/0076-scheduling-base.sql`, 'utf8'),
   );
   await owner.query(readFileSync(`${repoRoot}infra/postgres/seed/003-tenancy-seed.sql`, 'utf8'));
   await owner.query(readFileSync(`${repoRoot}infra/postgres/seed/031-scheduling-seed.sql`, 'utf8'));
@@ -323,6 +330,9 @@ async function expectExactlyOneWinner(
 }
 
 beforeAll(async () => {
+  admin = new Client({ ...ownerConfig, database: preparedDatabase });
+  await admin.connect();
+  await admin.query(`CREATE DATABASE ${disposableDatabase}`);
   owner = new Client(ownerConfig);
   await owner.connect();
   await migrate();
@@ -333,6 +343,8 @@ beforeAll(async () => {
 afterAll(async () => {
   await app?.end();
   await owner?.end();
+  await admin?.query(`DROP DATABASE IF EXISTS ${disposableDatabase} WITH (FORCE)`);
+  await admin?.end();
 });
 
 describe('scheduling database acceptance boundary', () => {
@@ -905,14 +917,50 @@ describe('scheduling database acceptance boundary', () => {
   });
 
   it('rolls back and cleanly reapplies the scheduling schema', async () => {
-    await owner.query(
-      readFileSync(`${repoRoot}infra/postgres/migrations/0032-scheduling.rollback.sql`, 'utf8'),
-    );
+    const rollback = readFileSync(
+      `${repoRoot}infra/postgres/migrations/0032-scheduling.rollback.sql`,
+      'utf8',
+    ).replaceAll('\r\n', '\n');
+    // The script ends by releasing module_scheduling. A role is cluster-wide, so that part can
+    // only succeed when no other database in this Postgres still grants to the role.
+    const roleRelease =
+      'REVOKE module_scheduling FROM practicehub_app;\nDROP ROLE IF EXISTS module_scheduling;\n';
+    const parts = rollback.split(roleRelease);
+    expect(parts).toHaveLength(2);
+    await owner.query(parts[0] as string);
     expect(
       (await owner.query(`SELECT to_regclass('sched.slot_hold') AS relation`)).rows[0]?.[
         'relation'
       ],
     ).toBeNull();
+    expect(
+      (await owner.query(`SELECT to_regnamespace('sched') AS schema`)).rows[0]?.['schema'],
+    ).toBeNull();
+    const elsewhere = await owner.query(
+      `SELECT count(*)::int AS uses FROM pg_shdepend d
+       JOIN pg_roles r ON r.oid = d.refobjid
+       WHERE r.rolname = 'module_scheduling'
+         AND d.dbid NOT IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))`,
+    );
+    const roleExists = async (): Promise<boolean> =>
+      (await owner.query(`SELECT 1 FROM pg_roles WHERE rolname = 'module_scheduling'`)).rowCount ===
+      1;
+    if (elsewhere.rows[0]?.['uses'] === 0) {
+      await owner.query(roleRelease);
+      expect(await roleExists()).toBe(false);
+    } else {
+      // Another database (the prepared one) uses the role: Postgres refuses the drop, and the
+      // failed statement batch leaves the role and its membership as they were.
+      await expect(owner.query(roleRelease)).rejects.toThrow(/some objects depend on it/);
+      expect(await roleExists()).toBe(true);
+      expect(
+        (
+          await owner.query(
+            `SELECT pg_has_role('practicehub_app', 'module_scheduling', 'MEMBER') AS member`,
+          )
+        ).rows[0]?.['member'],
+      ).toBe(true);
+    }
     await migrate();
   });
 });
