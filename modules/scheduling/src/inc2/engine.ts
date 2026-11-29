@@ -1,4 +1,4 @@
-import type { ConstraintProviderPort, ResourceCatalogPort } from '../ports.js';
+import type { AppointmentReader, ConstraintProviderPort, ResourceCatalogPort } from '../ports.js';
 import type {
   Appointment,
   CatalogSlot,
@@ -321,13 +321,48 @@ export class Increment2Engine {
     return { offered: next, revertedToOpen: false };
   }
 
-  recordNoShow(patientId: string, at: string, lockout = false): void {
+  /**
+   * Pass the appointment the no-show is about whenever there is one. Its CURRENT state is read
+   * through `reader` (for example the `SchedulingService`), never taken from a caller's copy:
+   * only an appointment that is booked right now, for this patient, can be a no-show. One
+   * classified `failed-no-show-equivalent` (the visit failed, the patient did not) is refused.
+   */
+  recordNoShow(
+    patientId: string,
+    at: string,
+    lockout = false,
+    appointment?: {
+      readonly tenantId: string;
+      readonly appointmentId: string;
+      readonly reader: AppointmentReader;
+    },
+  ): void {
     if (lockout) {
       throw new Increment2Error(
         'READINESS_BYPASS_REFUSED',
         'No-show recording must not lock the patient out of scheduling.',
         { patientId },
       );
+    }
+    if (appointment !== undefined) {
+      const { tenantId, appointmentId } = appointment;
+      const current = appointment.reader.getAppointment({ tenantId, appointmentId });
+      const refuse = (message: string): never => {
+        throw new Increment2Error('READINESS_BYPASS_REFUSED', message, {
+          patientId,
+          appointmentId,
+        });
+      };
+      if (typeof current === 'string') return refuse('The appointment was not found.');
+      if (current.appointment.patientId !== patientId) {
+        return refuse('The appointment belongs to another patient.');
+      }
+      if (current.appointment.state === 'failed-no-show-equivalent') {
+        return refuse('A failed visit is not a patient no-show.');
+      }
+      if (current.appointment.state !== 'booked') {
+        return refuse('Only a booked appointment can be a no-show.');
+      }
     }
     this.noShowPatterns.push({ patientId, at });
   }

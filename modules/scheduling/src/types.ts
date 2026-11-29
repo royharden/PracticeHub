@@ -1,7 +1,13 @@
 export type AuthorityMode = 'active' | 'shadow' | 'read-only' | 'retiring';
 export type CapabilityPhase = 'enqueue' | 'drain';
 export type SchedulingOperation =
-  'hold-slot' | 'commit-booking' | 'cancel-appointment' | 'release-hold' | 'reconcile-receipt';
+  | 'hold-slot'
+  | 'commit-booking'
+  | 'cancel-appointment'
+  | 'release-hold'
+  | 'reconcile-receipt'
+  | 'replace-appointment'
+  | 'classify-failed-appointment';
 
 export interface SchedulingScope {
   tenantId: string;
@@ -53,9 +59,24 @@ export interface Appointment extends SchedulingScope, TimeInterval {
   appointmentId: string;
   patientId: string;
   serviceId: string;
-  state: 'booked' | 'cancelled' | 'superseded';
+  /**
+   * `failed-no-show-equivalent`: the visit failed for a platform or media reason. It is not a
+   * patient no-show and must never be recorded as one.
+   */
+  state: 'booked' | 'cancelled' | 'superseded' | 'failed-no-show-equivalent';
+  /** Starts at 1 and rises by one on every change to this appointment. */
   version: number;
   predecessorAppointmentId?: string;
+  failureReasonRef?: string;
+}
+
+/** What `SchedulingService.getAppointment` returns: a copy, never the stored record. */
+export interface AppointmentView {
+  appointment: Appointment;
+  /** Highest provider source version seen on a receipt for this appointment. */
+  sourceVersion: number;
+  /** The latest provider receipt for this appointment; null when none was recorded. */
+  receiptId: string | null;
 }
 
 export interface BookingReceipt {
@@ -97,6 +118,55 @@ export interface CommitBookingCommand {
   authority: AuthorityContext;
   currentPolicy: PolicySnapshot;
   now: string;
+}
+
+export interface ReplaceAppointmentCommand {
+  idempotencyKey: string;
+  originalAppointmentId: string;
+  /** The version the caller last read. A different stored version ends in `version-conflict`. */
+  expectedOriginalVersion: number;
+  /** The replacement slot. Same booking rules as a hold followed by a commit. */
+  offer: SlotOffer;
+  patientId: string;
+  authority: AuthorityContext;
+  prerequisites: ClinicalPrerequisites;
+  /** Human-readable; it reaches audit and screens. Not a place for hashes. */
+  reason: string;
+  /**
+   * The caller's own hash of its request. Like every field of this command it is part of the
+   * idempotency comparison: the same key with a different hash is `rejected`.
+   */
+  inputHash?: string;
+  now: string;
+}
+
+export type ReplaceAppointmentResult =
+  | {
+      /** `already-applied`: same key and same command as an earlier committed replacement. */
+      status: 'committed' | 'already-applied';
+      original: Appointment;
+      replacement: Appointment;
+      receipt: BookingReceipt;
+    }
+  | { status: 'version-conflict'; currentVersion: number }
+  /** Nothing changed. The original is exactly as it was. */
+  | { status: 'rejected'; code: SchedulingErrorCode; message: string }
+  /** The provider outcome is not known. Reconcile; do not retry. */
+  | { status: 'unknown'; effectIdentity: string };
+
+export interface ClassifyFailedAppointmentCommand {
+  idempotencyKey: string;
+  tenantId: string;
+  appointmentId: string;
+  reasonRef: string;
+  authority: AuthorityContext;
+}
+
+export interface FailedAppointmentClassification {
+  classification: 'failed-no-show-equivalent';
+  appointment: Appointment;
+  receiptRef: string;
+  sourceVersion: number;
 }
 
 export interface WaitlistEntry {

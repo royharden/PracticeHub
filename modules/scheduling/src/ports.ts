@@ -1,4 +1,5 @@
 import type {
+  AppointmentView,
   AuthorityContext,
   BookingReceipt,
   CapabilityPhase,
@@ -59,6 +60,16 @@ export interface ProviderProtectiveRequest {
   authorityEpoch: number;
 }
 
+export interface ProviderReplaceRequest {
+  effectIdentity: string;
+  tenantId: string;
+  originalAppointmentId: string;
+  expectedOriginalVersion: number;
+  offer: SlotOffer;
+  patientId: string;
+  authorityEpoch: number;
+}
+
 export interface SchedulingProviderPort {
   readonly adapterId: string;
   readonly adapterMode: 'synthetic' | 'real';
@@ -66,6 +77,22 @@ export interface SchedulingProviderPort {
   commit(request: ProviderCommitRequest): Promise<BookingReceipt>;
   release(request: ProviderProtectiveRequest): Promise<BookingReceipt>;
   cancel(request: ProviderProtectiveRequest): Promise<BookingReceipt>;
+  /**
+   * Books the replacement and releases the original as ONE effect: both happen or neither does.
+   * An adapter whose provider cannot do that must refuse (an error with
+   * `outcomeIndeterminate: false`). It must never build this from a commit and a cancel call:
+   * a failure between the two leaves the patient with two bookings.
+   */
+  replace(request: ProviderReplaceRequest): Promise<BookingReceipt>;
+}
+
+/** Reads the current state of one appointment. `SchedulingService` implements it. */
+export interface AppointmentReader {
+  getAppointment(ref: {
+    tenantId: string;
+    appointmentId: string;
+    expectedVersion?: number;
+  }): AppointmentView | 'not-found' | 'version-conflict';
 }
 
 export interface SchedulingClock {

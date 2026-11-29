@@ -2,6 +2,7 @@ import type {
   ProviderCommitRequest,
   ProviderHoldRequest,
   ProviderProtectiveRequest,
+  ProviderReplaceRequest,
   SchedulingProviderPort,
 } from '../ports.js';
 import type { BookingReceipt } from '../types.js';
@@ -28,6 +29,7 @@ export class AthenaSchedulingDoubleV1 implements SchedulingProviderPort {
   private nextFailure: SyntheticFailure | undefined;
   private commitFailure: SyntheticFailure | undefined;
   private cancelFailure: SyntheticFailure | undefined;
+  private replaceFailure: SyntheticFailure | undefined;
   private receiptSequence = 0;
 
   failNextWith(failure: SyntheticFailure): void {
@@ -40,6 +42,10 @@ export class AthenaSchedulingDoubleV1 implements SchedulingProviderPort {
 
   failNextCancelWith(failure: SyntheticFailure): void {
     this.cancelFailure = failure;
+  }
+
+  failNextReplaceWith(failure: SyntheticFailure): void {
+    this.replaceFailure = failure;
   }
 
   async hold(request: ProviderHoldRequest): Promise<BookingReceipt> {
@@ -78,6 +84,20 @@ export class AthenaSchedulingDoubleV1 implements SchedulingProviderPort {
     }
     this.record('cancel', request.effectIdentity);
     return this.receipt(request.tenantId, request.effectIdentity, request.authorityEpoch, 0);
+  }
+
+  async replace(request: ProviderReplaceRequest): Promise<BookingReceipt> {
+    if (this.replaceFailure !== undefined) {
+      this.nextFailure = this.replaceFailure;
+      this.replaceFailure = undefined;
+    }
+    this.record('replace', request.effectIdentity);
+    return this.receipt(
+      request.tenantId,
+      request.effectIdentity,
+      request.authorityEpoch,
+      request.offer.sourceVersion + 1,
+    );
   }
 
   private record(operation: string, effectIdentity: string): void {

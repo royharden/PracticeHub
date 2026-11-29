@@ -188,6 +188,7 @@ describe('SchedulingService authority and conflict boundaries', () => {
       commit: (request) => honest.commit(request),
       release: (request) => honest.release(request),
       cancel: (request) => honest.cancel(request),
+      replace: (request) => honest.replace(request),
     };
     const service = new SchedulingService(new RecordingCapabilityPort(), forged);
     await expect(service.holdSlot(holdCommand())).rejects.toMatchObject({

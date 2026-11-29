@@ -10,6 +10,7 @@ const unavailablePort: SchedulingProviderPort = {
   commit: async () => Promise.reject(new Error('real adapter not provisioned')),
   release: async () => Promise.reject(new Error('real adapter not provisioned')),
   cancel: async () => Promise.reject(new Error('real adapter not provisioned')),
+  replace: async () => Promise.reject(new Error('real adapter not provisioned')),
 };
 
 it('requires composition-root verified real WP-032 parity evidence', () => {
