@@ -12,32 +12,17 @@ export function readJson(path) {
   }
 }
 
-export function validateCaller(admission, sessionId, root) {
-  const seats = admission?.seats?.filter((seat) => seat.session_id === sessionId) ?? [];
-  if (
-    admission?.project_id !== 'practicehub' ||
-    seats.length !== 1 ||
-    resolve(admission.source_root).toLowerCase() !== resolve(root).toLowerCase()
-  )
-    throw new Error('trusted project/session admission required');
-  const seat = seats[0];
-  if (seat.role !== 'DL' || seat.status !== 'admitted' || !seat.actor_id || !seat.callsign)
-    throw new Error('current admitted builder required');
-  return seat;
-}
-
-export function validateTarget(config, claim, project, sessionId, admittedCaller) {
+/** The caller is whoever owns the agent-ports claim for this `ph` slot, working from this
+ * checkout (WP-GATE). No admission file or session id is read; a `sessionId` left in an older
+ * target file is ignored. Every other target requirement is unchanged. */
+export function validateTarget(config, claim, project, root) {
   const require = (ok, message) => {
     if (!ok) throw new Error(message);
   };
   require(config?.schema === 1 && config.synthetic === true, 'explicit synthetic target required');
-  require(typeof sessionId === 'string' &&
-    sessionId === config.sessionId, 'exact own session required');
-  require(/^ph$/.test(claim.project) && project.code === 'ph', 'PracticeHub ledger required');
-  require(admittedCaller?.session_id === sessionId &&
-    admittedCaller.callsign === claim.owner.callsign &&
-    admittedCaller.role === 'DL' &&
-    admittedCaller.status === 'admitted', 'ledger owner must match actual admitted caller');
+  require(/^ph$/.test(claim?.project) && project?.code === 'ph', 'PracticeHub ledger required');
+  require(typeof claim.owner?.callsign === 'string' &&
+    claim.owner.callsign !== '', 'agent-ports claim with a named owner required');
   require(/^[a-z0-9][a-z0-9-]{1,50}$/.test(config.instance ?? ''), 'invalid instance');
   require(claim.instance === config.instance &&
     !claim.legacy &&
@@ -49,6 +34,9 @@ export function validateTarget(config, claim, project, sessionId, admittedCaller
     claim.owner.cwd &&
     resolve(claim.owner.cwd).toLowerCase() ===
       resolve(config.sourceRoot).toLowerCase(), 'foreign owner/source');
+  require(typeof root === 'string' &&
+    resolve(config.sourceRoot).toLowerCase() ===
+      resolve(root).toLowerCase(), 'foreign source root');
   require(claim.bind === '127.0.0.1', 'loopback claim required');
   require(claim.names.compose_project === `ph-${config.instance}`, 'invalid compose identity');
   require(project.block_start === 20000 && project.block_size === 100, 'unexpected PH block');
@@ -86,26 +74,10 @@ export function validateTarget(config, claim, project, sessionId, admittedCaller
     claim,
     ports: claim.ports,
     project: claim.names.compose_project,
-    ownerId: claim.owner.id,
+    // Same rule as ports.py labels_for: the owner label is the id, or the callsign without one.
+    ownerId: claim.owner.id || claim.owner.callsign,
     gateway: config.subnet.replace(/0\/28$/, '1'),
   };
-}
-
-/** Pilot mode (`--pilot`, allowed by Roy's decision D1 = A): the caller is whoever holds the
- * agent-ports claim, instead of a seat in the Factory admission file. Every target check still
- * runs against that caller, so a target owned by someone else, a claim made from another
- * source root, or a non-loopback claim refuses exactly as in default mode. */
-export function validatePilotTarget(config, claim, project, root) {
-  const callsign = claim?.owner?.callsign;
-  if (typeof callsign !== 'string' || callsign === '')
-    throw new Error('pilot mode needs an agent-ports claim with a named owner');
-  const sessionId = `pilot:${callsign}`;
-  const caller = { session_id: sessionId, callsign, role: 'DL', status: 'admitted' };
-  const target = validateTarget(config, claim, project, sessionId, caller);
-  if (resolve(config.sourceRoot).toLowerCase() !== resolve(root).toLowerCase())
-    throw new Error('foreign source root');
-  // Same rule as ports.py labels_for: the owner label is the id, or the callsign without one.
-  return { ...target, ownerId: claim.owner.id || callsign, pilot: true };
 }
 
 export function verifyPins(root, pins, requiredPaths) {
@@ -126,28 +98,22 @@ export function verifyPins(root, pins, requiredPaths) {
   }
 }
 
-export function loadTarget(path, root, sessionId, { pilot = false } = {}) {
-  if (!path || !isAbsolute(path))
-    throw new Error('use --config with an absolute admitted target JSON path');
+/** `ledger` is the agent-ports directory; only tests pass another one. */
+export function loadTarget(
+  path,
+  root,
+  { ledger = process.platform === 'win32' ? 'C:/agent-ports' : '/var/lib/agent-ports' } = {},
+) {
+  if (!path || !isAbsolute(path)) throw new Error('use --config with an absolute target JSON path');
   const config = readJson(path);
   if (typeof config.instance !== 'string' || !/^[a-z0-9][a-z0-9-]{1,50}$/.test(config.instance))
     throw new Error('invalid instance');
-  const ledger = process.platform === 'win32' ? 'C:/agent-ports' : '/var/lib/agent-ports';
-  const claim = readJson(join(ledger, 'instances', `ph--${config.instance}.json`));
+  const claimPath = join(ledger, 'instances', `ph--${config.instance}.json`);
+  if (!existsSync(claimPath)) throw new Error(`no agent-ports claim for ph/${config.instance}`);
+  const claim = readJson(claimPath);
   const project = readJson(join(ledger, 'projects', 'ph.json'));
-  if (pilot) return validatePilotTarget(config, claim, project, root);
-  // Machine-installed authority; its path cannot be selected by editable target configuration.
-  const admissionPath =
-    process.platform === 'win32'
-      ? 'C:/SoftwareFactory/admissions/practicehub/current.json'
-      : '/var/lib/software-factory/admissions/practicehub/current.json';
-  const caller = validateCaller(readJson(admissionPath), sessionId, root);
-  const target = validateTarget(config, claim, project, sessionId, caller);
-  if (resolve(config.sourceRoot).toLowerCase() !== resolve(root).toLowerCase())
-    throw new Error('foreign source root');
-  return target;
+  return validateTarget(config, claim, project, root);
 }
-
 export function sanitizedEnvironment(target, nodePath) {
   // Explicit allowlist: no inherited dotenv, npm settings, Docker context or service credentials.
   return {

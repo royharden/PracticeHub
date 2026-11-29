@@ -1,4 +1,5 @@
-// Explicitly admitted local synthetic staff target. No implicit install, pull or legacy target.
+// Local synthetic staff target owned by the caller's agent-ports claim from this checkout.
+// No implicit install, pull or legacy target.
 import { randomBytes } from 'node:crypto';
 import process from 'node:process';
 import console from 'node:console';
@@ -41,7 +42,7 @@ const withMember = options.includes('--member');
 // A separate kind of launch from the staff journey: enroll the synthetic activation administrator
 // and skip the journey capability activation, so the console has a transition left to approve.
 const withAdmin = options.includes('--activation-admin');
-// Explicit pilot mode: caller identity is the agent-ports claim owner, not a Factory admission.
+// Accepted for this round only: the claim-owner check is now the only mode (WP-GATE).
 const pilot = options.includes('--pilot');
 let target;
 let childEnv;
@@ -339,7 +340,8 @@ try {
     throw new Error('--new-session requires --app-only; a fresh setup already creates a session');
   if (remaining.includes('--fetch-dependencies') && !remaining.includes('--install'))
     throw new Error('--fetch-dependencies requires --install');
-  target = loadTarget(options[configIndex + 1], root, process.env.CODEX_THREAD_ID, { pilot });
+  if (pilot) console.log('--pilot is now the default and has no effect');
+  target = loadTarget(options[configIndex + 1], root);
   deadlineAt = Date.now() + target.maxRunSeconds * 1000;
   if (process.version !== 'v24.18.0') throw new Error('installed Node 24.18.0 required');
   project = target.project;
@@ -364,10 +366,6 @@ try {
   );
   verifyPins(root, target.sourcePins, sqlInputs);
   console.log(`Validated explicit synthetic target ${project}; owner ${target.ownerId}.`);
-  if (pilot)
-    console.log(
-      `PILOT MODE: caller identity is the agent-ports claim owner ${target.claim.owner.callsign}; no Factory admission was read. All other checks ran.`,
-    );
 } catch (error) {
   fail(error.message);
 }

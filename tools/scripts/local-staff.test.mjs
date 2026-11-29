@@ -1,15 +1,22 @@
 import test from 'node:test';
 import process from 'node:process';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  validateCaller,
+  loadTarget,
   validateTarget,
-  validatePilotTarget,
   verifyPins,
   sanitizedEnvironment,
 } from './local-staff/config.mjs';
@@ -35,7 +42,6 @@ import {
 const config = {
   schema: 1,
   synthetic: true,
-  sessionId: 'own-session',
   instance: 'paired-dl01-staff',
   owner: '0203_Codex_Test',
   sourceRoot: process.cwd(),
@@ -63,51 +69,6 @@ const claim = {
   ports: { db: 20010, sim: 20011, web: 20012, console: 20013, signer: 20014 },
 };
 const project = { code: 'ph', block_start: 20000, block_size: 100 };
-const caller = {
-  session_id: 'own-session',
-  callsign: config.owner,
-  actor_id: 'own-builder',
-  role: 'DL',
-  status: 'admitted',
-};
-test('R1: reassigning a copied target config session cannot borrow another admitted owner', () => {
-  const admission = {
-    project_id: 'practicehub',
-    source_root: process.cwd(),
-    seats: [
-      caller,
-      {
-        session_id: 'other-session',
-        callsign: '0204_Other',
-        actor_id: 'other-builder',
-        role: 'DL',
-        status: 'admitted',
-      },
-    ],
-  };
-  const actual = validateCaller(admission, 'other-session', process.cwd());
-  assert.throws(
-    () =>
-      validateTarget(
-        { ...config, sessionId: 'other-session' },
-        claim,
-        project,
-        'other-session',
-        actual,
-      ),
-    /actual admitted caller/,
-  );
-  assert.throws(
-    () =>
-      validateCaller(
-        { ...admission, seats: [{ ...caller, role: 'RV' }] },
-        'own-session',
-        process.cwd(),
-      ),
-    /builder required/,
-  );
-});
-
 const image = {
   Id: 'sha256:actual-image',
   Config: {
@@ -236,94 +197,138 @@ for (const [name, mutate] of [
     );
   });
 test('fresh own explicit target accepted; inherited tokens and contexts never reach children', () => {
-  const target = validateTarget(config, claim, project, 'own-session', caller);
+  const target = validateTarget(config, claim, project, process.cwd());
   process.env.PH_TEST_SECRET_SENTINEL = 'not-for-child';
   const env = sanitizedEnvironment(target, process.execPath);
   assert.equal(env.PH_TEST_SECRET_SENTINEL, undefined);
-  assert.equal(env.CODEX_THREAD_ID, undefined);
   assert.equal(env.PH_DB_PORT, '20010');
   delete process.env.PH_TEST_SECRET_SENTINEL;
 });
-for (const [name, mutate] of [
-  [
-    'foreign owner',
-    (c, l) => {
-      l.owner.callsign = 'other';
+// WP-GATE: the shared ownership case table (tools/scripts/local-staff/ownership-cases.json), also
+// run by tools/local-tools/src/owned-target.test.ts against its own validator.
+const ownership = JSON.parse(
+  readFileSync('tools/scripts/local-staff/ownership-cases.json', 'utf8'),
+);
+const ownershipRoot = process.cwd();
+function ownershipInputs(edits = []) {
+  const inputs = globalThis.structuredClone(ownership.base);
+  Object.assign(inputs.config, {
+    sourceRoot: ownershipRoot,
+    runtimeDir: tmpdir(),
+    tools: {
+      docker: process.execPath,
+      compose: process.execPath,
+      python: process.execPath,
+      portsScript: process.execPath,
+      pnpm: process.execPath,
     },
-  ],
-  [
-    'wrong session',
-    (c) => {
-      c.sessionId = 'other';
-    },
-  ],
-  [
-    'legacy claim',
-    (c, l) => {
-      l.legacy = true;
-    },
-  ],
-  [
-    'held claim',
-    (c, l) => {
-      l.status = 'held';
-    },
-  ],
-  [
-    'foreign PF port',
-    (c, l) => {
-      l.ports.db = 20130;
-    },
-  ],
-  [
-    'duplicate port',
-    (c, l) => {
-      l.ports.sim = l.ports.db;
-    },
-  ],
-  [
-    'public binding',
-    (c, l) => {
-      l.bind = '0.0.0.0';
-    },
-  ],
-  [
-    'unbounded runtime',
-    (c) => {
-      c.maxRunSeconds = 0;
-    },
-  ],
-  [
-    'missing tools',
-    (c) => {
-      delete c.tools.docker;
-    },
-  ],
-  [
-    'wrong source',
-    (c, l) => {
-      l.owner.cwd = resolve('foreign');
-    },
-  ],
-  [
-    'unsafe instance traversal',
-    (c) => {
-      c.instance = '../other';
-    },
-  ],
-  [
-    'implicit source approvals',
-    (c) => {
-      c.sourcePins = {};
-    },
-  ],
-])
-  test(`refuses ${name} before effects`, () => {
-    const c = globalThis.structuredClone(config),
-      l = globalThis.structuredClone(claim);
-    mutate(c, l);
-    assert.throws(() => validateTarget(c, l, project, 'own-session', caller));
   });
+  inputs.claim.owner.cwd = ownershipRoot;
+  let root = ownershipRoot;
+  for (const edit of edits) {
+    if (edit.on === 'root') {
+      root = edit.value;
+      continue;
+    }
+    let node = inputs[edit.on];
+    for (const key of edit.path.slice(0, -1)) node = node[key];
+    if (edit.delete) Reflect.deleteProperty(node, edit.path.at(-1));
+    else node[edit.path.at(-1)] = edit.value;
+  }
+  return { ...inputs, root };
+}
+test('owned loopback target accepted; labels use the claim owner id, or the callsign without one', () => {
+  const withId = ownershipInputs();
+  const target = validateTarget(withId.config, withId.claim, withId.project, withId.root);
+  assert.equal(target.ownerId, '0203');
+  assert.equal(target.project, 'ph-paired-dl01-staff');
+  assert.equal(target.ports.db, 20010);
+  const withoutId = ownershipInputs([{ on: 'claim', path: ['owner', 'id'], value: null }]);
+  assert.equal(
+    validateTarget(withoutId.config, withoutId.claim, withoutId.project, withoutId.root).ownerId,
+    'PracticeHub-Test',
+  );
+});
+test('a target file that still carries sessionId is accepted and the value is ignored', () => {
+  const inputs = ownershipInputs([
+    { on: 'config', path: ['sessionId'], value: 'pilot:someone-else' },
+  ]);
+  assert.equal(
+    validateTarget(inputs.config, inputs.claim, inputs.project, inputs.root).owner,
+    'PracticeHub-Test',
+  );
+});
+test('the ownership table carries every row the work package names, once', () => {
+  const names = ownership.cases.map((row) => row.name);
+  for (const name of [
+    'refuses a claim held by a foreign owner',
+    'refuses a claim made from a foreign source root',
+    'refuses a launcher running from a foreign source root',
+    'refuses a non-loopback claim',
+    'refuses a port outside the ph block',
+    'refuses a duplicate port',
+    'refuses a held claim',
+    'refuses a quarantined claim',
+    'refuses a released claim',
+    'refuses a claim without a named owner',
+    'refuses a legacy claim',
+    'refuses an unbounded run time',
+    'refuses missing tools',
+    'refuses an unsafe instance name',
+    'refuses empty source pins',
+  ])
+    assert.ok(names.includes(name), name);
+  assert.equal(new Set(names).size, names.length);
+});
+for (const row of ownership.cases)
+  test(row.name, () => {
+    const inputs = ownershipInputs(row.edits);
+    // Each row refuses for its own reason, not because of an earlier failure.
+    assert.throws(
+      () => validateTarget(inputs.config, inputs.claim, inputs.project, inputs.root),
+      (error) => error.message.includes(row.message),
+    );
+  });
+test('refuses when there is no claim at all', () => {
+  const ledger = mkdtempSync(join(tmpdir(), 'ph-staff-ledger-'));
+  try {
+    mkdirSync(join(ledger, 'instances'));
+    mkdirSync(join(ledger, 'projects'));
+    writeFileSync(join(ledger, 'projects', 'ph.json'), JSON.stringify(ownership.base.project));
+    const inputs = ownershipInputs();
+    const path = join(ledger, 'target.json');
+    writeFileSync(path, JSON.stringify(inputs.config));
+    assert.throws(
+      () => loadTarget(path, inputs.root, { ledger }),
+      /no agent-ports claim for ph\/paired-dl01-staff/,
+    );
+    // With the claim in place the same target loads.
+    writeFileSync(
+      join(ledger, 'instances', 'ph--paired-dl01-staff.json'),
+      JSON.stringify(inputs.claim),
+    );
+    assert.equal(loadTarget(path, inputs.root, { ledger }).ownerId, '0203');
+  } finally {
+    rmSync(ledger, { recursive: true });
+  }
+});
+test('no launcher source reads the SoftwareFactory admission or CODEX_THREAD_ID', () => {
+  const sources = [
+    'tools/scripts/local-staff.mjs',
+    ...readdirSync('tools/scripts/local-staff')
+      .filter((name) => name.endsWith('.mjs') && !name.includes('.test.'))
+      .map((name) => `tools/scripts/local-staff/${name}`),
+  ];
+  assert.ok(sources.length >= 4);
+  // `session_id` is matched in any form except a SQL column list or literal: app-only.mjs writes
+  // the identity.auth_session column of that name in its SQL.
+  for (const path of sources)
+    assert.doesNotMatch(
+      readFileSync(path, 'utf8'),
+      /SoftwareFactory|software-factory|admissions[\\/]|CODEX_THREAD_ID|validateCaller|session_id(?!\s*(=\s*'|,))/,
+      path,
+    );
+});
 test('unapproved or modified SQL inputs refuse, with no effects', () => {
   const root = mkdtempSync(join(tmpdir(), 'ph-staff-pins-'));
   try {
@@ -361,7 +366,7 @@ function appOnlyFixture({
   insertStatus = 0,
 } = {}) {
   const runtimeDir = mkdtempSync(join(tmpdir(), 'ph-staff-app-only-'));
-  const target = validateTarget({ ...config, runtimeDir }, claim, project, 'own-session', caller);
+  const target = validateTarget({ ...config, runtimeDir }, claim, project, process.cwd());
   const calls = [];
   const run = async (command, args, input) => {
     calls.push({ command, args, input });
@@ -492,99 +497,26 @@ test('root launcher refuses --app-only with --install before any effect', () => 
   assert.equal(result.stdout, '');
 });
 
-// Pilot mode: identity from the agent-ports claim owner. The target names that session itself.
-const pilotConfig = { ...config, sessionId: `pilot:${config.owner}` };
-test('pilot mode accepts the claim owner own loopback target and labels with id or callsign', () => {
-  const target = validatePilotTarget(pilotConfig, claim, project, process.cwd());
-  assert.equal(target.pilot, true);
-  assert.equal(target.ownerId, '0203');
-  const unnamed = globalThis.structuredClone(claim);
-  unnamed.owner.id = null;
-  assert.equal(
-    validatePilotTarget(pilotConfig, unnamed, project, process.cwd()).ownerId,
-    config.owner,
-  );
-});
-for (const [name, arrange, pattern] of [
-  [
-    'a claim held by a foreign owner',
-    (c, l) => {
-      l.owner.callsign = '0204_Other';
-    },
-    /exact own session required/,
-  ],
-  [
-    'a foreign owner even when the target names that owner session',
-    (c, l) => {
-      l.owner.callsign = '0204_Other';
-      c.sessionId = 'pilot:0204_Other';
-    },
-    /foreign owner\/source/,
-  ],
-  [
-    'a claim made from a foreign source root',
-    (c, l) => {
-      l.owner.cwd = resolve('foreign');
-    },
-    /foreign owner\/source/,
-  ],
-  [
-    'a launcher running from a foreign source root',
-    () => resolve('foreign'),
-    /foreign source root/,
-  ],
-  [
-    'a non-loopback claim',
-    (c, l) => {
-      l.bind = '0.0.0.0';
-    },
-    /loopback claim required/,
-  ],
-  [
-    'a claim without a named owner',
-    (c, l) => {
-      l.owner.callsign = '';
-    },
-    /named owner/,
-  ],
-  [
-    'a target written for an admitted session',
-    (c) => {
-      c.sessionId = 'own-session';
-    },
-    /exact own session required/,
-  ],
-  [
-    'a held claim',
-    (c, l) => {
-      l.status = 'held';
-    },
-    /held, unknown or released/,
-  ],
-])
-  test(`pilot mode refuses ${name}`, () => {
-    const c = globalThis.structuredClone(pilotConfig),
-      l = globalThis.structuredClone(claim);
-    const root = arrange(c, l) ?? process.cwd();
-    assert.throws(() => validatePilotTarget(c, l, project, root), pattern);
-  });
-test('default mode still refuses without an admission, including a pilot-style session', () => {
-  for (const admission of [
-    undefined,
-    {},
-    { project_id: 'practicehub', source_root: process.cwd() },
-  ])
-    assert.throws(
-      () => validateCaller(admission, pilotConfig.sessionId, process.cwd()),
-      /trusted project\/session admission required/,
+test('--pilot is accepted and changes nothing', () => {
+  const launch = (extra) =>
+    spawnSync(
+      process.execPath,
+      ['tools/scripts/local-staff.mjs', '--config', 'relative.json', ...extra],
+      {
+        cwd: process.cwd(),
+        env: { SystemRoot: process.env.SystemRoot },
+        encoding: 'utf8',
+        timeout: 3000,
+      },
     );
-  // A caller that is not the admitted seat cannot use a pilot target through the default path.
-  assert.throws(
-    () => validateTarget(pilotConfig, claim, project, 'own-session', caller),
-    /exact own session required/,
-  );
+  const plain = launch([]);
+  const pilot = launch(['--pilot']);
+  assert.equal(plain.status, 1);
+  assert.equal(pilot.status, 1);
+  assert.match(plain.stderr, /local:staff stopped:/);
+  assert.equal(pilot.stderr, plain.stderr);
+  assert.equal(pilot.stdout, '--pilot is now the default and has no effect\n');
 });
-
 // --app-only --new-session: the same read-only checks, then exactly one session insert.
 const newSessionId = 'nsn-staff-journey-ba9876543210';
 test('app-only restart with --new-session adds one session row, saves its id and starts nothing', async () => {
@@ -1062,4 +994,11 @@ test('a fresh setup refuses to reseed over a capability event the seeds did not 
       requireSeedOnlyCapabilityEvents(async () => bad, seeded),
       /could not inspect the capability event log/,
     );
+});
+test('the source scan pattern still sees every way to read the admission seat', () => {
+  const scan = /session_id(?!\s*(=\s*'|,))/;
+  for (const read of ['seat.session_id', 'const { session_id } = seat', "seat['session_id']"])
+    assert.match(read, scan, read);
+  for (const sql of ['(tenant_id, session_id, person_id)', "WHERE session_id = 'nsn-x'"])
+    assert.doesNotMatch(sql, scan, sql);
 });
