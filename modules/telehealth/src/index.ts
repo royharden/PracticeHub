@@ -7,6 +7,7 @@ export * from './location-licensure.js';
 export * from './media-continuity.js';
 export * from './visit-workflow.js';
 export * from './recovery.js';
+export * from './pg-audit-port.js';
 export * from './acceptance-dispositions.js';
 export * from './commands/start-telehealth-visit.command.js';
 export * from './commands/reconfirm-location.command.js';
