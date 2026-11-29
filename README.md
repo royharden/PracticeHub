@@ -11,15 +11,15 @@ production deployment is involved.
 
 ## What is in the repository
 
-| Path | Contents |
-| --- | --- |
-| `modules/` | 62 domain modules, among them scheduling, encounters, documents, consent, identity, portal intake, labs, e-prescribing, RCM, payments ledger, comms, voice, migration and a set of simulated rehearsal suites |
-| `apps/server`, `apps/web` | The staff HTTP server and the React staff page |
-| `packages/` | Shared contracts, the platform runtime (including the tenant transaction runner) and the test kit |
-| `adapters/` | Vendor adapters: Athena, Twilio, Medplum, MinIO, Stripe |
-| `sims/` | Local simulators for e-signature, fax, identity proofing, Stripe, Twilio voice and Synthea |
-| `tools/` | Build orchestration, local database tooling and validators |
-| `infra/` | Docker Compose topology, migrations and synthetic seeds |
+| Path                      | Contents                                                                                                                                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `modules/`                | 63 domain modules, among them scheduling, encounters, documents, consent, identity, portal intake, labs, e-prescribing, RCM, payments ledger, comms, voice, telehealth, migration and a set of simulated rehearsal suites |
+| `apps/server`, `apps/web` | The staff HTTP server and the React staff page                                                                                                                                                                            |
+| `packages/`               | Shared contracts, the platform runtime (including the tenant transaction runner) and the test kit                                                                                                                         |
+| `adapters/`               | Vendor adapters: Athena, Twilio and a second CPaaS rail (`cpaas-b`, against its simulator), Medplum, MinIO, Stripe                                                                                                        |
+| `sims/`                   | Local simulators for e-signature, fax, identity proofing, Stripe, Twilio voice and Synthea                                                                                                                                |
+| `tools/`                  | Build orchestration, local database tooling and validators                                                                                                                                                                |
+| `infra/`                  | Docker Compose topology, migrations and synthetic seeds                                                                                                                                                                   |
 
 ## The staff journey
 
@@ -45,12 +45,16 @@ Main pieces: `apps/server/src/staff-journey.ts`, `apps/server/src/http.ts`,
 `modules/documents/src/durable-blob-session.ts` and `adapters/minio/src/blob-store.ts`.
 
 Around that journey the staff server also serves a synthetic activation console for an
-administrator, kept apart from the ordinary staff session
+administrator, kept apart from the ordinary staff session, with a capability matrix page
+and an audit row for each transition and each refusal
 (`apps/server/src/activation-console-synthetic*.ts`, `apps/server/src/activation-admin-host.ts`),
-and a member portal intake with its own member session
-(`apps/server/src/portal-intake-synthetic-http.ts`, `apps/web/src/portal-intake/`). The tree
-also carries stricter intake-recovery handling on the staff page and a local launcher with
-restart supervision (`tools/scripts/local-staff.mjs` and `tools/scripts/local-staff/`).
+and a member portal intake with its own member session that records a denial audit row
+when it refuses a signed-in member (`apps/server/src/portal-intake-synthetic-http.ts`,
+`apps/web/src/portal-intake/`). The tree also carries stricter intake-recovery handling on
+the staff page and a local launcher with restart supervision and switches for a new staff
+session, the member page and the administrator console (`tools/scripts/local-staff.mjs` and
+`tools/scripts/local-staff/`). The launcher refuses to reseed a database that already
+records capability changes.
 
 ## Build and test
 
@@ -67,12 +71,12 @@ pnpm --filter @practicehub/web exec vitest run --exclude "e2e/**"
 On November 28, 2026 this tree was checked on Windows with those tools. At commit
 `3635a08` the whole-workspace build, typecheck and lint passed, and so did the unit tests
 of every package but two (database tests excluded; `@practicehub/local-tools` needs
-`pnpm --filter @practicehub/local-tools run build` first). One of the two,
-`@practicehub/load-replay`, was fixed afterwards and passes at `2a7d48e` (89 tests). The
-other is a known failure that remains: two `@practicehub/local-tools` tests create a real
-file symlink and fail on a Windows account that is not allowed to (the other 428 pass).
-Later commits were checked package by package, among them 127 server tests at `2756ec3`
-and all 75 launcher tests under `tools/scripts/` (`node --test`) at `2a7d48e`.
+`pnpm --filter @practicehub/local-tools run build` first). Both were fixed afterwards:
+`@practicehub/load-replay` passes at `2a7d48e` (89 tests), and `@practicehub/local-tools`
+passes at `772f385` (439 passed, 7 skipped) without needing a file-symlink privilege on
+Windows. The whole-workspace unit run has not been repeated since. Later commits were
+checked package by package, among them 134 server tests at `fc8b140` and all 93 launcher
+tests under `tools/scripts/` (`node --test`) at `fc8b140`.
 
 On Windows the root scripts `pnpm build`, `pnpm typecheck`, `pnpm lint` and `pnpm unit`
 start Turbo from inside the pnpm store. If the store sits under a long path and Windows
@@ -97,12 +101,23 @@ never removes a container or volume.
   of them, and the app was restarted without reseeding and then shut down. A launch on
   an empty database has not been run on this tree; separately, all 54 migrations of a
   later commit were applied to an empty database with `pnpm local:migrate`. The
-  activation console and the member portal intake were reviewed package by package with
-  unit tests; neither has had a full run of that kind.
-- Most database-backed tests (`*.db.test.ts`, 38 files in 21 packages) were **not** run
-  on this tree. The comms and voice ones were run and passed; the scheduling database
-  tests currently fail. Of the browser tests in `apps/web/e2e/`, only the staff journey
-  was run against a served stack.
+  activation console and the member portal intake have not had a run of that kind. Each
+  was checked once on a full local launch of the staff app, built from the working tree of
+  the time: the member page answered its own member and refused a missing or wrong cookie
+  and another patient's record; the administrator console refused a transition with a
+  revoked proof and committed one with valid proofs, which the restricted role read back
+  and the second tenant could not see.
+- Most database-backed tests (`*.db.test.ts`, 43 files in 23 packages) were **not** run
+  on this tree. On earlier commits of the same day, those of voice, of the staff server
+  (the administrator console and the member intake, 13 tests) and the comms thread tests
+  were run on local synthetic databases and passed, and the scheduling ones (13 tests,
+  including the no-double-booking cases) passed with the test files committed in
+  `78aa1f0`. The comms failover-drill database tests were added afterwards and have not
+  been run. The local
+  acceptance run (`pnpm local:test`) covers a fixed list of 16 module database suites; the
+  staff server's database tests are not among them and are run by hand on an owned local
+  database. Of the browser tests in `apps/web/e2e/`, only the staff journey was run against
+  a served stack.
 - A fresh clone cannot list or run the whole browser suite: six test files load a
   generated synthetic corpus (`synthetic-corpus/`) that is kept out of the repository,
   together with the inputs needed to generate it. Run the browser test files by name.
