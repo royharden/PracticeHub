@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import type { TestProject } from 'vitest/node';
 
-import { loopbackEndpoint } from '../../src/db-test-throwaway.fixture.js';
+import { loopbackEndpoint, traceDbPhase } from '../../src/db-test-throwaway.fixture.js';
 
 // Run on an owned, idle, seeded loopback endpoint. The source stays as seeded.
 // Remember only databases successfully created by this invocation.
@@ -24,14 +24,14 @@ export default async function setup(project: TestProject) {
     try {
       for (const name of created) {
         try {
-          await admin.query('DROP DATABASE ' + name);
+          await traceDbPhase('drop-copy', () => admin.query('DROP DATABASE ' + name));
         } catch (cause) {
           failures.push(new Error('Could not drop run-owned copy ' + name, { cause }));
         }
       }
       if (failures.length) throw new AggregateError(failures, 'Disposable database cleanup failed');
     } finally {
-      await admin.end();
+      await traceDbPhase('admin-end', () => admin.end());
     }
   }
   try {

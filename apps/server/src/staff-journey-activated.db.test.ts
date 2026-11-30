@@ -9,6 +9,7 @@ import {
   assertFreshThrowaway,
   journeyActivationSql,
   throwawayTarget,
+  traceDbPhase,
 } from './db-test-throwaway.fixture.js';
 import { createStaffScenario, wholeSecondNow } from './staff-main.js';
 import {
@@ -122,36 +123,40 @@ const versions = `SELECT version_no, kind FROM documents.document_version
                    WHERE tenant_id = $1 AND document_id = $2 ORDER BY version_no`;
 
 beforeAll(async () => {
-  await owner.connect();
+  await traceDbPhase('owner-connect', () => owner.connect());
   await assertFreshThrowaway(owner, database);
-  await owner.query(journeyActivationSql());
-  const active = await owner.query(
-    `SELECT capability_id, state FROM platform_core.capability_grant
+  await traceDbPhase('apply-activation', () => owner.query(journeyActivationSql()));
+  const active = await traceDbPhase('read-grants', () =>
+    owner.query(
+      `SELECT capability_id, state FROM platform_core.capability_grant
       WHERE tenant_id = $1 AND scope_key = '(root)'
         AND capability_id IN ('documents.intake', 'documents.records') ORDER BY capability_id`,
-    [tenantId],
+      [tenantId],
+    ),
   );
   expect(active.rows).toEqual([
     { capability_id: 'documents.intake', state: 'simulated' },
     { capability_id: 'documents.records', state: 'simulated' },
   ]);
-  await reader.connect();
+  await traceDbPhase('reader-connect', () => reader.connect());
   const startedAt = wholeSecondNow();
-  await owner.query(
-    `INSERT INTO identity.auth_session
+  await traceDbPhase('insert-session', () =>
+    owner.query(
+      `INSERT INTO identity.auth_session
        (tenant_id, session_id, person_id, principal, staff_account_id, device_id,
         assurance, status, created_at, last_activity_at, step_up_at, revoked_reason, synthetic)
      VALUES ($1, $2, 'np-morgan-lee', 'staff', 'nsa-morgan-lee', 'nde-morgan-workstation',
              'aal2', 'active', $3, $3, NULL, NULL, true)`,
-    [tenantId, sessionId, startedAt],
+      [tenantId, sessionId, startedAt],
+    ),
   );
 });
 
 afterAll(async () => {
   // The runner drops the whole database; this only closes the connections it needs gone.
-  await pool.end();
-  await reader.end();
-  await owner.end();
+  await traceDbPhase('pool-end', () => pool.end());
+  await traceDbPhase('reader-end', () => reader.end());
+  await traceDbPhase('owner-end', () => owner.end());
 });
 
 let documentId: string;

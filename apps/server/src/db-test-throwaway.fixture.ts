@@ -38,6 +38,44 @@ export function throwawayTarget(database: string) {
   return { ...loopbackEndpoint(), database };
 }
 
+type DbPhase =
+  | 'owner-connect'
+  | 'database-identity'
+  | 'seed-events'
+  | 'apply-activation'
+  | 'read-grants'
+  | 'reader-connect'
+  | 'insert-session'
+  | 'pool-end'
+  | 'reader-end'
+  | 'owner-end'
+  | 'drop-copy'
+  | 'admin-end';
+
+// Opt in with PRACTICEHUB_DB_PHASE_TRACE=1. Emit only fixed labels and monotonic durations.
+export async function traceDbPhase<T>(phase: DbPhase, operation: () => Promise<T>): Promise<T> {
+  if (process.env['PRACTICEHUB_DB_PHASE_TRACE'] !== '1') return operation();
+  const start = performance.now();
+  const mark = (state: 'start' | 'ok' | 'error', code = '') =>
+    process.stderr.write(
+      `db-phase ${phase} ${state} ${Math.round(performance.now() - start)}ms${code}\n`,
+    );
+  mark('start');
+  try {
+    const result = await operation();
+    mark('ok');
+    return result;
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    const safeCode =
+      typeof code === 'string' &&
+      (/^[0-9A-Z]{5}$/.test(code) ||
+        ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE'].includes(code));
+    mark('error', safeCode ? ' ' + code : ' Error');
+    throw error;
+  }
+}
+
 /** The capability event ids the canonical seed declares, in file order. */
 export function seedCapabilityEventIds(
   seed = readFileSync(
@@ -53,11 +91,13 @@ export function seedCapabilityEventIds(
  * exactly as seeded for capabilities: event ids equal to the seed's, no more and no fewer.
  */
 export async function assertFreshThrowaway(owner: pg.Client, database: string): Promise<void> {
-  const current = await owner.query('SELECT current_database() AS name');
+  const current = await traceDbPhase('database-identity', () =>
+    owner.query('SELECT current_database() AS name'),
+  );
   if (current.rows[0]?.['name'] !== database)
     throw new Error('Connected database is not the named throwaway database');
-  const events = await owner.query(
-    'SELECT event_id FROM platform_core.capability_event ORDER BY event_id',
+  const events = await traceDbPhase('seed-events', () =>
+    owner.query('SELECT event_id FROM platform_core.capability_event ORDER BY event_id'),
   );
   const found = events.rows.map((row) => String(row['event_id']));
   const seeded = [...seedCapabilityEventIds()].sort();
