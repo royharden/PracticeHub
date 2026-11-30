@@ -26,10 +26,10 @@ production deployment is involved.
 The newest slice is an end-to-end workflow for a practice staff member on the synthetic
 tenant `northwind-synthetic`:
 
-1. Submit a patient intake from the staff page.
+1. Record collection consent and submit a patient intake from the staff page.
 2. File the resulting document. Filing refuses a document that carries none of the
    attributes it can observe, and the refusal is recorded in the audit trail.
-3. Record consent and sign the document through the simulated e-signature provider.
+3. Request a simulated signature for the filed document.
 4. Read the work queue and the audit trail for the same request.
 
 The server runs each request in a pooled transaction bound to the authorized tenant,
@@ -83,12 +83,77 @@ start Turbo from inside the pnpm store. If the store sits under a long path and 
 long paths are off, they stop at once with `spawn ...turbo.exe ENOENT`. Keep the store on
 a short path; package-scoped `pnpm --filter` runs are not affected.
 
-`pnpm local:staff --config <target.json>` starts PostgreSQL and MinIO through
-`compose.yaml` and `compose.staff-local.yaml`, applies the migrations and synthetic seeds,
-activates the journey capabilities in that database only and starts the staff server on
-loopback. It is built for the author's own machines: it refuses to run without a local
-port-ledger claim, a pinned target file and pinned tool paths, it needs Docker, and it
-never removes a container or volume.
+## Run the synthetic staff demo on Windows
+
+Use a clean checkout on a Windows host with PowerShell, Git, Node 24.18.0, pnpm 11.9.0
+(on PATH with its JavaScript CLI installed), Python 3.8+ and Docker Desktop running Linux
+containers. The supported host also has the agent-ports utility and a registered
+`ph` project in `C:\agent-ports` with a free slot in 20000–20099. The host operator
+supplies the installed `ports.py` path and an available private Docker subnet of the
+form `10.x.y.0/28`. These are host prerequisites. The checkout supplies the target generator.
+
+Run the following from the checkout root. Use the owner name assigned to you on this
+host. Each initial demo uses a new claim, two empty volumes and an empty private
+directory outside the checkout. Keep the directory for subsequent restarts.
+
+```powershell
+node --version
+pnpm --version
+$ports = (Resolve-Path (Read-Host 'Path to installed agent-ports scripts\ports.py')).Path
+$pnpmCli = (Resolve-Path (Read-Host 'Path to pnpm 11.9.0 bin\pnpm.cjs')).Path
+$owner = Read-Host 'Your agent-ports owner name'
+$subnet = Read-Host 'Available Docker subnet (10.x.y.0/28)'
+$instance = 'staff-' + [guid]::NewGuid().ToString('N').Substring(0,12)
+$runtime = Join-Path $env:LOCALAPPDATA "PracticeHub\$instance"
+$python = (Get-Command python.exe).Source
+$docker = (Get-Command docker.exe).Source
+$compose = (Get-Command docker-compose.exe).Source
+
+& $python $ports claim --project ph --instance $instance --owner $owner --kind demo --services db,sim,web,console,signer
+if ($LASTEXITCODE) { throw 'Port claim failed' }
+& $python $ports check "ph/$instance"
+if ($LASTEXITCODE) { throw 'Port check failed' }
+New-Item -ItemType Directory -Path $runtime -ErrorAction Stop | Out-Null
+node tools/scripts/local-staff/prepare-target.mjs --runtime "$runtime" --instance $instance --owner "$owner" --subnet $subnet --docker "$docker" --compose "$compose" --python "$python" --portsScript "$ports" --pnpm "$pnpmCli"
+if ($LASTEXITCODE) { throw 'Target preparation failed' }
+$target = Join-Path $runtime 'target.json'
+```
+
+Install the locked dependencies with a short Windows store path. Provision the two
+images on the Docker Desktop Linux engine before launch. If they are absent, their
+exact references are `postgres@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777`
+and `docker.io/jcometki/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e`.
+Run `docker pull <reference>` for each missing image.
+
+```powershell
+pnpm install --frozen-lockfile --ignore-scripts --store-dir "$env:LOCALAPPDATA\ph-store"
+if ($LASTEXITCODE) { throw 'Dependency install failed' }
+pnpm local:staff:build
+if ($LASTEXITCODE) { throw 'Build failed' }
+pnpm local:staff --config "$target" --wrong-signer
+```
+
+Check the printed SHA-256 of seed 024 against its committed LF bytes,
+`0742ce14a7ebd2ecfb2229bafc5d5fa77c639447658a561a929ee63df7141039`. A fresh
+launch reports migrations applied and zero already applied. Open the printed
+**Staff workspace** URL on the claim's `web` port. The `signer` port serves the
+wrong-signer fixture. Choose **Connect synthetic staff session**, check **Collection
+consent recorded**, then choose **Submit intake**, **File document** and **Request
+simulated signature** in that order. The signature has no legal effect.
+
+Press Ctrl+C in the launcher terminal to stop the staff app and signer. PostgreSQL and
+MinIO retain the records. To restart on those records from the same checkout, run
+`pnpm local:staff --config "$target" --wrong-signer --app-only`. The staff session
+idle-expires after five minutes. Stop the app and add `--new-session` to that restart
+command to resume with a fresh staff session. App-only startup skips migrations and seeds.
+Each launch has a 30-minute upper bound. After the final Ctrl+C, stop your two
+containers and record their stopped state. Keep both volumes for readback.
+
+```powershell
+docker stop "ph-$instance-db" "ph-$instance-sim"
+if ($LASTEXITCODE) { throw 'Container stop failed' }
+& $python $ports observe "ph/$instance"
+```
 
 ## Status and limits
 

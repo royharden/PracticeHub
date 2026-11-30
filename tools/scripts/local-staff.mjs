@@ -365,6 +365,8 @@ try {
       .map((p) => `${base}/${p.replaceAll('\\', '/')}`),
   );
   verifyPins(root, target.sourcePins, sqlInputs);
+  const seed024 = 'infra/postgres/seed/024-ai-gateway-seed.sql';
+  console.log(`Validated ${seed024} SHA-256 ${target.sourcePins[seed024]}.`);
   console.log(`Validated explicit synthetic target ${project}; owner ${target.ownerId}.`);
 } catch (error) {
   fail(error.message);
@@ -444,7 +446,10 @@ async function validateRetainedResources(requirePresent = false) {
     ).stdout;
     if (requirePresent && names.some((name) => !actual.split(/\r?\n/).includes(name)))
       fail(`expected owned ${kind} missing after startup`);
-    for (const name of names.filter((n) => actual.split(/\r?\n/).includes(n))) {
+    const existing = names.filter((n) => actual.split(/\r?\n/).includes(n));
+    if (target.requireFreshStorage && !requirePresent && kind === 'volume' && existing.length)
+      fail('fresh target already has storage; use --app-only for an existing staff journey');
+    for (const name of existing) {
       const item = JSON.parse(
         required(await run(target.tools.docker, [kind, 'inspect', name]), `${kind} inspect`).stdout,
       )[0];

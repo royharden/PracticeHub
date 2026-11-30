@@ -99,13 +99,16 @@ export function verifyPins(root, pins, requiredPaths) {
 }
 
 /** `ledger` is the agent-ports directory; only tests pass another one. */
-export function loadTarget(
-  path,
+export function loadTarget(path, root, options) {
+  if (!path || !isAbsolute(path)) throw new Error('use --config with an absolute target JSON path');
+  return resolveClaimedTarget(readJson(path), root, options);
+}
+
+export function resolveClaimedTarget(
+  config,
   root,
   { ledger = process.platform === 'win32' ? 'C:/agent-ports' : '/var/lib/agent-ports' } = {},
 ) {
-  if (!path || !isAbsolute(path)) throw new Error('use --config with an absolute target JSON path');
-  const config = readJson(path);
   if (typeof config.instance !== 'string' || !/^[a-z0-9][a-z0-9-]{1,50}$/.test(config.instance))
     throw new Error('invalid instance');
   const claimPath = join(ledger, 'instances', `ph--${config.instance}.json`);

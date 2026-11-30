@@ -20,6 +20,7 @@ import {
   verifyPins,
   sanitizedEnvironment,
 } from './local-staff/config.mjs';
+import { prepareTarget } from './local-staff/prepare-target.mjs';
 import { validateRetainedContainer } from './local-staff/resources.mjs';
 import {
   adminSessionInsertSql,
@@ -308,6 +309,39 @@ test('refuses when there is no claim at all', () => {
       JSON.stringify(inputs.claim),
     );
     assert.equal(loadTarget(path, inputs.root, { ledger }).ownerId, '0203');
+  } finally {
+    rmSync(ledger, { recursive: true });
+  }
+});
+test('preparation pins the committed seed bytes for a fresh owned target', () => {
+  const ledger = mkdtempSync(join(tmpdir(), 'ph-prepare-test-'));
+  try {
+    mkdirSync(join(ledger, 'instances'));
+    mkdirSync(join(ledger, 'projects'));
+    const runtime = join(ledger, 'private');
+    mkdirSync(runtime);
+    writeFileSync(join(ledger, 'instances', `ph--${claim.instance}.json`), JSON.stringify(claim));
+    writeFileSync(join(ledger, 'projects', 'ph.json'), JSON.stringify(project));
+    const values = {
+      ...config.tools,
+      runtime,
+      instance: claim.instance,
+      owner: config.owner,
+      subnet: config.subnet,
+    };
+    assert.throws(
+      () => prepareTarget({ ...values, owner: 'someone-else' }, process.cwd(), { ledger }),
+      /foreign owner/,
+    );
+    assert.deepEqual(readdirSync(runtime), []);
+    const file = prepareTarget(values, process.cwd(), { ledger });
+    const target = loadTarget(file, process.cwd(), { ledger });
+    assert.equal(target.requireFreshStorage, true);
+    assert.equal(
+      target.sourcePins['infra/postgres/seed/024-ai-gateway-seed.sql'],
+      '0742ce14a7ebd2ecfb2229bafc5d5fa77c639447658a561a929ee63df7141039',
+    );
+    assert.throws(() => prepareTarget(values, process.cwd(), { ledger }), /must be empty/);
   } finally {
     rmSync(ledger, { recursive: true });
   }
