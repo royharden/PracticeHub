@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import type pg from 'pg';
+import type {} from 'vitest';
 
 // WP-DBTEST-THROWAWAY: the one rule for database tests that commit a capability transition.
 // They run only on a throwaway copy of a seeded database (`practicehub_tw_<run>`), which the
