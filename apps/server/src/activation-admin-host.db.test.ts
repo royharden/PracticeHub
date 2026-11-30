@@ -7,11 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createActivationAdminHandler } from './activation-admin-host.js';
 import { adminSnapshotPath, adminTransitionPath } from './activation-console-synthetic-http.js';
 
-// WP-077 on a real database: the activation administrator's handler, as the staff entry builds
-// it, over a real pool of the restricted application role. The transition is committed for
-// real and read back on a second connection. Afterwards the owner role puts the grant back,
-// removes the one event this run appended and the two session rows it inserted, so a prepared
-// database can run this file again and other suites see the seeded registry.
+// Retained fixture: only session rows are cleaned up. Grant transitions run on disposable copies.
 const host = process.env['PRACTICEHUB_DB_HOST'];
 const port = Number(process.env['PRACTICEHUB_DB_PORT']);
 if (
@@ -85,8 +81,6 @@ interface GrantRow {
   readonly row: Record<string, unknown>;
   readonly xmin: string;
 }
-let seeded: GrantRow | undefined;
-const appendedEvents = new Set<string>();
 
 /** Reads as `practicehub_app` under row-level security, in its own read-only transaction. */
 async function readAsApp<T>(sql: string, values: readonly unknown[] = []): Promise<T[]> {
@@ -117,6 +111,44 @@ async function events(): Promise<Record<string, unknown>[]> {
       WHERE tenant_id = $1 AND capability_id = $2 AND scope_key = '(root)' ORDER BY seq`,
     [tenantId, capabilityId],
   );
+}
+
+/** This tenant's audit rows as `practicehub_app` sees them, in chain order. */
+function audits(): Promise<Record<string, unknown>[]> {
+  return readAsApp(
+    `SELECT audit_id, stream, action, actor_ref, subject_ref, decision, correlation_ref, detail,
+            synthetic
+       FROM audit_evidence.audit_event WHERE tenant_id = $1 ORDER BY chain_day, chain_seq`,
+    [tenantId],
+  );
+}
+
+/** The audit rows added since `before`; the earlier rows must be unchanged. */
+async function auditsSince(before: readonly Record<string, unknown>[]) {
+  const after = await audits();
+  expect(after.slice(0, before.length)).toEqual(before);
+  return after.slice(before.length);
+}
+
+/** The one authority-decision row a refused transition leaves. It names no proof. */
+function refusedRow(grantState: string, refusalCodes: unknown) {
+  return {
+    audit_id: expect.stringMatching(/^activation-refused-[0-9a-f-]{36}$/),
+    stream: 'authority-decision',
+    action: 'capability-transition-refused',
+    actor_ref: 'np-riley-chen',
+    subject_ref: null,
+    decision: 'deny',
+    correlation_ref: null,
+    detail: {
+      capability_id: capabilityId,
+      grant_state: grantState,
+      checkpoint: 'activation-console-transition',
+      to_state: 'simulated',
+      refusal_codes: refusalCodes,
+    },
+    synthetic: true,
+  };
 }
 
 function sessionInsert(sessionId: string, person: string, account: string, device: string) {
@@ -194,7 +226,7 @@ async function intake(response: Response) {
 beforeAll(async () => {
   await owner.connect();
   await reader.connect();
-  seeded = await grant();
+  const seeded = await grant();
   // The local staff journey activates documents.intake on its own database. This suite needs
   // the seeded registry; it does not reset a grant that something else moved.
   if (seeded.row['state'] !== 'scaffolded')
@@ -212,28 +244,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try {
-    if (seeded) {
-      const row = seeded.row;
-      await owner.query(
-        `UPDATE platform_core.capability_grant
-            SET state = $3, since_event_id = $4, evidence_refs = $5::jsonb, rollback_ref = $6
-          WHERE tenant_id = $1 AND capability_id = $2 AND scope_key = '(root)'`,
-        [
-          tenantId,
-          capabilityId,
-          row['state'],
-          row['since_event_id'],
-          JSON.stringify(row['evidence_refs']),
-          row['rollback_ref'],
-        ],
-      );
-      for (const eventId of appendedEvents)
-        await owner.query(
-          `DELETE FROM platform_core.capability_event
-            WHERE tenant_id = $1 AND event_id = $2 AND initiator_ref = 'np-riley-chen'`,
-          [tenantId, eventId],
-        );
-    }
     await owner.query(
       'DELETE FROM identity.auth_session WHERE tenant_id = $1 AND session_id = ANY($2::text[])',
       [tenantId, [adminSessionId, staffSessionId]],
@@ -260,8 +270,11 @@ describe('activation administrator over a real database', () => {
 
   // what_bug_this_catches: a snapshot answered from the enrollment instead of the grant rows.
   it('serves the snapshot from the seeded grants and offers the one transition', async () => {
+    const auditsBefore = await audits();
     expect((await snapshot(handle, null)).status).toBe(401);
     const row = await intake(await snapshot());
+    // Reading the snapshot is not a decision: no audit row.
+    expect(await auditsSince(auditsBefore)).toEqual([]);
     expect(row.currentState).toBe('scaffolded');
     expect(row.allowedTransitions).toEqual([
       expect.objectContaining({ targetState: 'simulated', permitted: true }),
@@ -272,6 +285,7 @@ describe('activation administrator over a real database', () => {
   // session when the enrollment names it.
   it("refuses ordinary staff's session row as the administrator's", async () => {
     const before = await grant();
+    const auditsBefore = await audits();
     const asStaffRow = handlerFor({ ...enrollment.admin, sessionId: staffSessionId + '-x' });
     expect((await snapshot(asStaffRow)).status).toBe(503);
     // The enrolled id above has no row. Now the real case: a live row, owned by Morgan.
@@ -292,70 +306,26 @@ describe('activation administrator over a real database', () => {
       );
     }
     expect(await grant()).toEqual(before);
+    expect(await auditsSince(auditsBefore)).toEqual([]);
   });
 
-  // what_bug_this_catches: a revoked proof still moving the grant, or leaving an event behind.
-  it('refuses a revoked proof and leaves the grant row and the event log untouched', async () => {
+  // what_bug_this_catches: a revoked proof still moving the grant, or leaving an event behind;
+  // or the refusal going unrecorded.
+  it('refuses a revoked proof, records the refusal, and leaves the grant row and the event log untouched', async () => {
     const before = await grant();
     const eventsBefore = await events();
+    const auditsBefore = await audits();
     const response = await transition(['receipt-revoked']);
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ status: 'refused', reasons: ['revoked-proof'] });
     // Same content and same row version: no UPDATE reached the row.
     expect(await grant()).toEqual(before);
     expect(await events()).toEqual(eventsBefore);
+    // Exactly one deny row, committed although nothing else changed. It names no proof.
+    const added = await auditsSince(auditsBefore);
+    expect(added).toEqual([refusedRow('scaffolded', 'revoked-proof')]);
+    expect(JSON.stringify(added)).not.toContain('receipt');
     expect((await intake(await snapshot())).currentState).toBe('scaffolded');
-  });
-
-  // what_bug_this_catches: an accepted transition that is not committed, or a grant that moves
-  // without its event, approvals and evidence.
-  it('commits an approved transition with its evidence, readable on another connection', async () => {
-    const before = await grant();
-    const eventsBefore = await events();
-    const response = await transition(['receipt-current']);
-    const body: unknown = await response.json();
-    const after = await grant();
-    // Recorded before any assertion, so cleanup removes the event even when one fails.
-    if (after.row['since_event_id'] !== before.row['since_event_id'])
-      appendedEvents.add(String(after.row['since_event_id']));
-    expect(response.status).toBe(200);
-    expect(body).toEqual({ status: 'accepted', reasons: [] });
-
-    expect(after.xmin).not.toBe(before.xmin);
-    expect(after.row).toEqual({
-      ...before.row,
-      state: 'simulated',
-      since_event_id: after.row['since_event_id'],
-      evidence_refs: ['synthetic:receipt'],
-      rollback_ref: 'synthetic:rollback',
-    });
-    const eventsAfter = await events();
-    expect(eventsAfter.slice(0, -1)).toEqual(eventsBefore);
-    expect(eventsAfter.at(-1)).toEqual({
-      event_id: after.row['since_event_id'],
-      from_state: 'scaffolded',
-      to_state: 'simulated',
-      initiator_ref: 'np-riley-chen',
-      approvals: [{ role: 'architecture', approverRef: 'synthetic-reviewer' }],
-      evidence_refs: ['synthetic:receipt'],
-      rollback_ref: 'synthetic:rollback',
-      synthetic: true,
-    });
-
-    const row = await intake(await snapshot());
-    expect(row.currentState).toBe('simulated');
-    expect(row.allowedTransitions.every((offer) => !offer.permitted)).toBe(true);
-  });
-
-  // what_bug_this_catches: a repeated request appending a second event or moving the grant again.
-  it('refuses the same transition a second time without writing', async () => {
-    const before = await grant();
-    const eventsBefore = await events();
-    const response = await transition(['receipt-current']);
-    expect(response.status).toBe(403);
-    expect(((await response.json()) as { status: string }).status).toBe('refused');
-    expect(await grant()).toEqual(before);
-    expect(await events()).toEqual(eventsBefore);
   });
 
   // what_bug_this_catches: a revoked administrator session still served from the cookie alone.
@@ -366,10 +336,13 @@ describe('activation administrator over a real database', () => {
       [tenantId, adminSessionId],
     );
     const before = await grant();
+    const auditsBefore = await audits();
     expect((await snapshot()).status).toBe(503);
     const response = await transition(['receipt-current']);
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: 'transition-unconfirmed' });
     expect(await grant()).toEqual(before);
+    // Nobody was authenticated, so no decision was made and none is recorded.
+    expect(await auditsSince(auditsBefore)).toEqual([]);
   });
 });
