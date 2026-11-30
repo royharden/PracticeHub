@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import process from 'node:process';
 import console from 'node:console';
+import { createInterface } from 'node:readline';
 import { setTimeout, clearTimeout } from 'node:timers';
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
@@ -216,6 +217,18 @@ function stop() {
   if (!stopPromise) stopPromise = stopOwnedServers(ownedServers);
   return stopPromise;
 }
+// A console interrupt can reach the Windows command wrapper and children together.
+// This foreground command lets the launcher request closure through its retained handles.
+function listenForStop(input, requestStop) {
+  const lines = createInterface({ input, terminal: false });
+  function onLine(line) {
+    if (line.trim() !== 'stop') return;
+    lines.off('line', onLine);
+    lines.close();
+    requestStop();
+  }
+  lines.on('line', onLine);
+}
 function sendControl(type, nonce, afterSent) {
   if (!process.connected || typeof process.send !== 'function') return;
   process.send({ type, nonce }, (error) => {
@@ -304,6 +317,30 @@ async function proofControlSelfChecks() {
   record = trackOwnedServer(child);
   await assert.rejects(stopOwnedServers([record], 5), /deadline/);
   assert.equal(record.closed, false);
+  const { PassThrough } = await import('node:stream');
+  const input = new PassThrough();
+  const app = trackOwnedServer(new FakeChild(() => true));
+  const signer = trackOwnedServer(new FakeChild(() => true));
+  let closure;
+  listenForStop(input, () => {
+    closure = stopOwnedServers([app, signer]);
+  });
+  input.write('other\r\nsto');
+  assert.equal(closure, undefined);
+  input.write('p\r\n');
+  assert.equal(app.child.calls, 1);
+  assert.equal(signer.child.calls, 1);
+  let allClosed = false;
+  const observed = closure.then(() => {
+    allClosed = true;
+  });
+  app.child.emit('close', 0);
+  await Promise.resolve();
+  assert.equal(allClosed, false);
+  signer.child.emit('close', 0);
+  await observed;
+  assert.equal(allClosed, true);
+  input.end();
   console.log(
     'proof-owned-server selfcheck PASS: fake handles only, normal/exited/refused/unowned/error/timeout; no sockets or process creation.',
   );
@@ -818,6 +855,16 @@ const servers = instances.map((instance) => {
 
 // Every server now has a retained handle and observed-close tracker.
 bootstrapComplete = true;
+console.log('To stop the staff app and any signer, type stop and press Enter.');
+listenForStop(process.stdin, () => {
+  stop().then(
+    () => {
+      console.log('All owned staff server handles closed.');
+      process.exit(0);
+    },
+    (error) => console.error(error.message),
+  );
+});
 setTimeout(
   () => {
     stop().then(

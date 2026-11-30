@@ -70,6 +70,15 @@ const claim = {
   ports: { db: 20010, sim: 20011, web: 20012, console: 20013, signer: 20014 },
 };
 const project = { code: 'ph', block_start: 20000, block_size: 100 };
+test('foreground stop uses owned close receipts and preserves failure checks', () => {
+  const result = spawnSync(
+    process.execPath,
+    ['tools/scripts/local-staff.mjs', '--proof-control-self-test'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /proof-owned-server selfcheck PASS/);
+});
 const image = {
   Id: 'sha256:actual-image',
   Config: {
