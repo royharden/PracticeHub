@@ -9,7 +9,8 @@
     "lint": "eslint src --max-warnings=0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:db": "vitest run --config vitest.db.config.ts"
+    "test:db": "vitest run --config vitest.db.config.ts",
+    "test:db:throwaway": "vitest run --config vitest.db-throwaway.config.ts"
   },
   "dependencies": {
     "pg": "8.16.3"
