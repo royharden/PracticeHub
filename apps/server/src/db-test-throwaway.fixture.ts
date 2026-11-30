@@ -56,22 +56,22 @@ type DbPhase =
 export async function traceDbPhase<T>(phase: DbPhase, operation: () => Promise<T>): Promise<T> {
   if (process.env['PRACTICEHUB_DB_PHASE_TRACE'] !== '1') return operation();
   const start = performance.now();
-  const mark = (state: 'start' | 'ok' | 'error', code = '') =>
-    process.stderr.write(
-      `db-phase ${phase} ${state} ${Math.round(performance.now() - start)}ms${code}\n`,
-    );
+  const mark = (state: 'start' | 'ok' | 'error') => {
+    try {
+      process.stderr.write(
+        `db-phase ${phase} ${state} ${Math.round(performance.now() - start)}ms\n`,
+      );
+    } catch {
+      // Diagnostic output is best effort. The operation determines the outcome.
+    }
+  };
   mark('start');
   try {
     const result = await operation();
     mark('ok');
     return result;
   } catch (error) {
-    const code = error instanceof Error && 'code' in error ? error.code : undefined;
-    const safeCode =
-      typeof code === 'string' &&
-      (/^[0-9A-Z]{5}$/.test(code) ||
-        ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE'].includes(code));
-    mark('error', safeCode ? ' ' + code : ' Error');
+    mark('error');
     throw error;
   }
 }
