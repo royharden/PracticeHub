@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import process from 'node:process';
 import { setImmediate, setTimeout, clearTimeout } from 'node:timers';
 import { fileURLToPath, URL } from 'node:url';
@@ -191,7 +192,14 @@ test('unconfirmed listener observations prevent replacement even after tree clos
   }
 });
 
-test('shutdown during release or deferred admission prevents physical replacement', async () => {
+test('shutdown during release or deferred admission prevents physical replacement', async (t) => {
+  // Exercise the two shutdown boundaries without advancing the supervisor's deadline clock.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.timers.reset();
+    syncBuiltinESMExports();
+  });
   for (const deferred of [false, true]) {
     const shutdown = new AbortController();
     const f = fakeOwner();
