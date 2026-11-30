@@ -75,10 +75,14 @@ interface GrantRow {
   readonly xmin: string;
 }
 
-async function readAsApp<T>(sql: string, values: readonly unknown[] = []): Promise<T[]> {
+async function readAsApp<T>(
+  sql: string,
+  values: readonly unknown[] = [],
+  readerTenant = tenantId,
+): Promise<T[]> {
   await reader.query('BEGIN READ ONLY');
   try {
-    await reader.query(`SET LOCAL practicehub.tenant_id = '${tenantId}'`);
+    await reader.query("SELECT set_config('practicehub.tenant_id', $1, true)", [readerTenant]);
     return (await reader.query(sql, [...values])).rows as T[];
   } finally {
     await reader.query('ROLLBACK');
@@ -252,6 +256,19 @@ describe('activation administrator transitions on a throwaway database', () => {
         detail: { capability_id: capabilityId, from_state: 'scaffolded', to_state: 'simulated' },
         synthetic: true,
       },
+    ]);
+
+    const linkedRows = `SELECT
+      (SELECT count(*)::int FROM platform_core.capability_grant
+        WHERE tenant_id = $1 AND capability_id = $2 AND scope_key = '(root)' AND since_event_id = $3) AS grants,
+      (SELECT count(*)::int FROM platform_core.capability_event
+        WHERE tenant_id = $1 AND event_id = $3) AS events,
+      (SELECT count(*)::int FROM audit_evidence.audit_event
+        WHERE tenant_id = $1 AND audit_id = $4 AND correlation_ref = $3) AS audits`;
+    const keys = [tenantId, capabilityId, eventId, 'capability-transition-' + eventId];
+    expect(await readAsApp(linkedRows, keys)).toEqual([{ grants: 1, events: 1, audits: 1 }]);
+    expect(await readAsApp(linkedRows, keys, 'riverbend-synthetic')).toEqual([
+      { grants: 0, events: 0, audits: 0 },
     ]);
 
     const row = await intake(await snapshot());
