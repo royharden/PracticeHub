@@ -141,12 +141,13 @@ wrong-signer fixture. Choose **Connect synthetic staff session**, check **Collec
 consent recorded**, then choose **Submit intake**, **File document** and **Request
 simulated signature** in that order. The signature has no legal effect.
 
-Press Ctrl+C in the launcher terminal to stop the staff app and signer. PostgreSQL and
-MinIO retain the records. To restart on those records from the same checkout, run
+Type `stop` and press Enter in the launcher terminal. Wait for
+`All owned staff server handles closed.` and a successful command exit.
+PostgreSQL and MinIO retain the records. To restart from the same checkout, run
 `pnpm local:staff --config "$target" --wrong-signer --app-only`. The staff session
 idle-expires after five minutes. Stop the app and add `--new-session` to that restart
 command to resume with a fresh staff session. App-only startup skips migrations and seeds.
-Each launch has a 30-minute upper bound. After the final Ctrl+C, stop your two
+Each launch has a 30-minute upper bound. After the final `stop`, stop your two
 containers and record their stopped state. Keep both volumes for readback.
 
 ```powershell
