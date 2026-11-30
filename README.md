@@ -163,23 +163,78 @@ if ($LASTEXITCODE) { throw 'Container stop failed' }
 
 ## Status and limits
 
+- On November 30, 2026, an independent operator followed the then-current Windows quickstart from
+  clean candidate `f3dcc0133aca45002c985610d6aeb4571c39e679`. The primary fixture `ph/staff-c64dccb0974e` had
+  no containers, volumes or network before launch. The default launcher verified seed
+  024, applied 55 migrations with zero skipped and applied 30 synthetic seeds. The
+  staff page and wrong-signer fixture both served HTTP 200 on their loopback ports.
+  All seven selected browser cases passed on this target: six regular cases and the
+  five-minute idle-expiry case. The restricted-role readback linked one intake, consent, work item, attachment and
+  document to three document events, two versions and four audit rows. The stored
+  120-byte object matched its recorded SHA-256. The second tenant saw zero matching
+  rows. After app-only restart, the readback was byte-identical and both storage
+  containers retained their original start times. The expired session remained locked.
+  A fresh staff session restored access to the original work item and signed audit entry. The final Ctrl+C
+  closed both listeners, but the launcher reported uncertain custody and the command exited 1.
+- At candidate `9e89fdaf03f4e46d8453fb613751f03fcf162be8`, the operator resumed the
+  two owned storage containers and used the foreground `stop` command on two successive
+  app-only launches. Both runs confirmed closure of the staff and signer handles,
+  exited zero and left both listeners closed. The restricted readback still matched
+  the original bytes. Separately, the integrator ran `node tools/scripts/verify.mjs --public`
+  on this candidate with Node 24.18.0 and pnpm 11.9.0. It exited zero.
+- **Eighth browser case.** On the filing-disabled fixture `ph/staff-c1130-dl3` at
+  `9e89fdaf03f4e46d8453fb613751f03fcf162be8`, an independent reviewer ran the
+  filing-refusal case with a separate Chromium profile. It passed with zero retries or skips
+  in that replay. The restricted readback matched the browser report's denial audit ID.
+  The document remained quarantined with zero versions, its 120-byte object matched
+  the recorded SHA-256, and the second tenant saw zero matching rows. An earlier
+  independent attempt received the expected HTTP 403 and timed out during refresh
+  before readback. The cause of that timeout remains unknown.
+- **Selected administrator database tests.** At `763eef8041699d840eb129c600fb35267a5c11e2`
+  on `ph/staff-c1130-dl4`, an independent reviewer passed all five seeded cases and
+  both activated cases. The restricted role could read the exact denial audit key and
+  linked grant, event and success audit keys for Northwind. Riverbend saw zero matches
+  for those keys. The template retained the same 46 ordered grants and 31 ordered
+  events. The database inventory matched before, between and after the suites, with
+  no disposable clone left over.
+- **Staff database tests (author run).** On `ph/staff-c1130-dl2` at `9e89fdaf`,
+  the seeded staff suite passed 8/8 twice. The first activated run passed one test
+  and failed six. A later run timed out during setup and skipped all seven.
+  On diagnostic commit `b0948c4dd8fac8417419944fa5f5370180a28027`, the author
+  enabled phase tracing and ran the activated staff file alone. All seven tests
+  passed with exit 0. Before and after that run, the template digests matched for
+  46 grants and 31 events, and the inventory showed zero disposable copies.
+- **Independent staff and administrator database checks.** On clean commit
+  `bdd73b010d52e7b655b8f4a3b1531e23a5c8eafb`, a reviewer ran the two commands below
+  on an isolated synthetic PostgreSQL fixture with Node 24.18.0 and pnpm 11.9.0.
+  This commit excluded the author's diagnostic change. The seeded run passed 13/13
+  tests across two files (8 staff, 5 administrator). The activated run passed 9/9
+  across two files (7 staff, 2 administrator). Both commands exited zero.
+
+  ```powershell
+  pnpm --filter @practicehub/server exec vitest run --config vitest.db.config.ts src/staff-journey.db.test.ts src/activation-admin-host.db.test.ts
+  pnpm --filter @practicehub/server run test:db:throwaway
+  ```
+
+  Before, between and after the runs, the template retained the same 46 ordered grants
+  and 31 ordered capability events, and intake remained scaffolded. Database catalog
+  samples showed two distinct disposable copies, then one, then zero.
+
+- **Pending release checks.** The evaluator walkthrough and public verification on
+  the final README-integrated candidate are pending.
 - The staff journey was run on this tree at commit `cbca5fb` on November 28, 2026,
   through `pnpm local:staff` against a synthetic PostgreSQL and MinIO stack whose volumes
   were retained from an earlier run: all 51 migrations were already present and the 27
-  seeds were applied again. The eight browser cases in
-  `apps/web/e2e/staff-journey.test.ts` passed, the committed rows and the stored object
-  were read back with the restricted application role, the second tenant could read none
-  of them, and the app was restarted without reseeding and then shut down. A launch on
-  an empty database has not been run on this tree; separately, all 54 migrations of a
-  later commit were applied to an empty database with `pnpm local:migrate`. The
-  activation console and the member portal intake have not had a run of that kind. Each
-  was checked once on a full local launch of the staff app, built from the working tree of
-  the time: the member page answered its own member and refused a missing or wrong cookie
+  seeds were applied again. All eight browser cases passed. The restricted PostgreSQL role read
+  the committed rows for the first tenant and zero matching rows for the second. A separate
+  MinIO read verified the stored object hash. The app restarted without reseeding.
+- The activation console and member portal intake each had a separate check on the
+  working tree of November 28. The member page answered its own member and refused a missing or wrong cookie
   and another patient's record; the administrator console refused a transition with a
   revoked proof and committed one with valid proofs, which the restricted role read back
   and the second tenant could not see.
-- Most database-backed tests (`*.db.test.ts`, 43 files in 23 packages) were **not** run
-  on this tree. On earlier commits of the same day, those of voice, of the staff server
+- The November 28 inventory counted 43 database-backed test files in 23 packages.
+  Most were unrun at that checkpoint. On earlier commits that day, those of voice, of the staff server
   (the administrator console and the member intake, 13 tests) and the comms thread tests
   were run on local synthetic databases and passed, and the scheduling ones (13 tests,
   including the no-double-booking cases) passed with the test files committed in
@@ -202,8 +257,7 @@ if ($LASTEXITCODE) { throw 'Container stop failed' }
   so the private verification gates in `pnpm verify` do not run from a fresh clone. The
   root scripts `verify:publication`, `verify:temporal` and `export:public` point at such
   private files and fail in a clone with a missing-file error. The subset a clone can
-  run is `node tools/scripts/verify.mjs --public`; it has not been run on the current
-  tree.
+  run is `node tools/scripts/verify.mjs --public`.
 - Many modules are implemented against simulators and doubles only. Treat the presence of
   a module as implementation breadth, not as a passing end-to-end feature.
 
