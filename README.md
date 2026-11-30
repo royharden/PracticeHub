@@ -85,10 +85,12 @@ a short path; package-scoped `pnpm --filter` runs are not affected.
 
 ## Run the synthetic staff demo on Windows
 
-Use a clean checkout on a Windows host with PowerShell, Git, Node 24.18.0, pnpm 11.9.0
-(on PATH with its JavaScript CLI installed), Python 3.8+ and Docker Desktop running Linux
-containers. The supported host also has the agent-ports utility and a registered
-`ph` project in `C:\agent-ports` with a free slot in 20000–20099. The host operator
+Use a clean checkout in PowerShell with Git, Node 24.18.0, pnpm 11.9.0, Python 3.8+
+and Docker Desktop running Linux containers. The terminal must resolve `node`, `pnpm`,
+`python.exe`, `docker.exe` and the standalone `docker-compose.exe`. The build also
+invokes `pnpm` from a nested Windows command prompt. The supported host has the
+agent-ports utility and a registered `ph` project in `C:\agent-ports` with a free
+slot in 20000–20099. The host operator
 supplies the installed `ports.py` path and an available private Docker subnet of the
 form `10.x.y.0/28`. These are host prerequisites. The checkout supplies the target generator.
 
@@ -99,6 +101,7 @@ directory outside the checkout. Keep the directory for subsequent restarts.
 ```powershell
 node --version
 pnpm --version
+cmd.exe /d /c pnpm --version   # must also print 11.9.0
 $ports = (Resolve-Path (Read-Host 'Path to installed agent-ports scripts\ports.py')).Path
 $pnpmCli = (Resolve-Path (Read-Host 'Path to pnpm 11.9.0 bin\pnpm.cjs')).Path
 $owner = Read-Host 'Your agent-ports owner name'
@@ -119,7 +122,8 @@ if ($LASTEXITCODE) { throw 'Target preparation failed' }
 $target = Join-Path $runtime 'target.json'
 ```
 
-Install the locked dependencies with a short Windows store path. Provision the two
+Install the locked dependencies with a short Windows store path. If your profile path
+is long, substitute a shorter writable absolute path for `$env:LOCALAPPDATA\ph-store`. Provision the two
 images on the Docker Desktop Linux engine before launch. If they are absent, their
 exact references are `postgres@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777`
 and `docker.io/jcometki/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e`.
@@ -141,6 +145,7 @@ wrong-signer fixture. Choose **Connect synthetic staff session**, check **Collec
 consent recorded**, then choose **Submit intake**, **File document** and **Request
 simulated signature** in that order. The signature has no legal effect.
 
+Use the launcher's foreground shutdown command even if the child banner mentions Ctrl+C.
 Type `stop` and press Enter in the launcher terminal. Wait for
 `All owned staff server handles closed.` and a successful command exit.
 PostgreSQL and MinIO retain the records. To restart from the same checkout, run
