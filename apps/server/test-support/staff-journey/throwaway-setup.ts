@@ -20,8 +20,16 @@ export default async function setup(project: TestProject) {
   const created: string[] = [];
   await admin.connect();
   async function cleanup() {
+    const failures: unknown[] = [];
     try {
-      for (const name of created) await admin.query('DROP DATABASE ' + name);
+      for (const name of created) {
+        try {
+          await admin.query('DROP DATABASE ' + name);
+        } catch (cause) {
+          failures.push(new Error('Could not drop run-owned copy ' + name, { cause }));
+        }
+      }
+      if (failures.length) throw new AggregateError(failures, 'Disposable database cleanup failed');
     } finally {
       await admin.end();
     }
@@ -34,7 +42,11 @@ export default async function setup(project: TestProject) {
       project.provide(key, name);
     }
   } catch (error) {
-    await cleanup();
+    try {
+      await cleanup();
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Copy preparation and cleanup failed');
+    }
     throw error;
   }
   return cleanup;

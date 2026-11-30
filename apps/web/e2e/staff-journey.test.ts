@@ -11,7 +11,7 @@ if (target === undefined || !loopbackOrigin.test(target)) {
 }
 // `local:staff --wrong-signer` serves the same session here while verifying a different person.
 const wrongSigner = process.env['PH_STAFF_JOURNEY_WRONG_SIGNER_URL'];
-// Set by the run owner after re-applying seed 005 and before running only that case.
+// Select only the filing-refusal case on a separate disposable target with scaffolded grants.
 const grantsReset = process.env['PH_STAFF_JOURNEY_GRANTS_RESET'] === '1';
 
 const refusedBySafeguards = {
@@ -142,7 +142,7 @@ test('served synthetic staff intake, filing, signing and authoritative readback'
     status: 'signed',
     signatureMode: 'synthetic-simulator',
   });
-  expect(signed.version).toBeGreaterThan(filed.version);
+  expect([filed.version, signed.version]).toEqual([1, 2]);
   await expect(page.getByRole('status')).toContainText('signing confirmed');
   const [queueResponse, auditResponse] = await Promise.all([
     page.waitForResponse('**/api/queue'),

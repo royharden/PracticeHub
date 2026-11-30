@@ -20,7 +20,7 @@ import {
 
 // WP-STAFF-DBTEST-B (in WP-DBTEST-THROWAWAY): filing and signing on a real database. This needs
 // documents.intake and documents.records simulated, so it runs only on a throwaway copy of a
-// seeded database, named by PRACTICEHUB_DB_NAME and dropped by the runner afterwards. The owner
+// seeded database. Vitest supplies a generated copy name and drops the copy after the run. The owner
 // role applies the staff journey's own activation step first, as tools/scripts/local-staff.mjs
 // does. Nothing is cleaned up here: no capability event is deleted, no grant restored.
 const { host, port, database } = throwawayTarget(inject('staffCopy'));
@@ -194,10 +194,10 @@ describe('staff journey filing and signing on a throwaway database', () => {
     expect(await rows(tenantId, versions, [documentId])).toEqual([
       { version_no: 1, kind: 'original' },
     ]);
-    expect(added.map((row) => row['audit_id'])).toEqual(
-      expect.arrayContaining([`${documentId}-filed-decision`, `${documentId}-filed`]),
-    );
-    expect(added.filter((row) => row['decision'] === 'deny')).toEqual([]);
+    expect(added.map((row) => [row['audit_id'], row['decision']])).toEqual([
+      [`${documentId}-filed-decision`, 'allow'],
+      [`${documentId}-filed`, 'allow'],
+    ]);
   });
 
   // what_bug_this_catches: a signature over a version the caller did not see.
