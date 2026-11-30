@@ -83,10 +83,14 @@ interface GrantRow {
 }
 
 /** Reads as `practicehub_app` under row-level security, in its own read-only transaction. */
-async function readAsApp<T>(sql: string, values: readonly unknown[] = []): Promise<T[]> {
+async function readAsApp<T>(
+  sql: string,
+  values: readonly unknown[] = [],
+  readerTenant = tenantId,
+): Promise<T[]> {
   await reader.query('BEGIN READ ONLY');
   try {
-    await reader.query(`SET LOCAL practicehub.tenant_id = '${tenantId}'`);
+    await reader.query("SELECT set_config('practicehub.tenant_id', $1, true)", [readerTenant]);
     return (await reader.query(sql, [...values])).rows as T[];
   } finally {
     await reader.query('ROLLBACK');
@@ -325,6 +329,12 @@ describe('activation administrator over a real database', () => {
     const added = await auditsSince(auditsBefore);
     expect(added).toEqual([refusedRow('scaffolded', 'revoked-proof')]);
     expect(JSON.stringify(added)).not.toContain('receipt');
+    const denialQuery =
+      'SELECT audit_id FROM audit_evidence.audit_event WHERE tenant_id = $1 AND audit_id = $2';
+    const denialKey = [tenantId, added[0]?.['audit_id']];
+    expect(await readAsApp(denialQuery, denialKey)).toEqual([{ audit_id: denialKey[1] }]);
+    expect(await readAsApp(denialQuery, denialKey, 'riverbend-synthetic')).toEqual([]);
+
     expect((await intake(await snapshot())).currentState).toBe('scaffolded');
   });
 
