@@ -5,6 +5,8 @@ import { createRequire } from 'node:module';
 
 import pg from 'pg';
 
+import { selectFixture } from './report-fixture.mjs';
+
 // Run once per fixture, passing its Playwright JSON report and the ports of its owned target.
 // node apps/server/test-support/staff-journey/readback.mjs signed|denied <report> <app-port> <db-port> <minio-port>
 const [mode, reportPath, appArg, dbArg, storageArg] = process.argv.slice(2);
@@ -22,33 +24,17 @@ const tenant = 'northwind-synthetic';
 const other = 'riverbend-synthetic';
 const actor = 'np-morgan-lee';
 const signed = mode === 'signed';
-const attachmentName = signed ? 'normal-signed-intake' : 'capability-filing-refusal';
-
-function fixtures(suites) {
-  return suites.flatMap(({ specs, suites: children }) => [
-    ...(specs ?? []).flatMap(({ tests }) =>
-      tests
-        .filter((test) => test.status === 'expected')
-        .flatMap(({ results }) =>
-          results
-            .filter((result) => result.status === 'passed')
-            .flatMap(({ attachments }) =>
-              attachments
-                .filter(({ name }) => name === attachmentName)
-                .map(({ body }) => JSON.parse(Buffer.from(body, 'base64').toString('utf8'))),
-            ),
-        ),
-    ),
-    ...fixtures(children ?? []),
-  ]);
-}
-
 const report = JSON.parse(readFileSync(reportPath, 'utf8'));
-const matches = fixtures(report.suites);
-assert.equal(matches.length, 1, 'Expected one attachment from the passed fixture');
-const [
-  { origin, tenantId, actorRef, intakeRef, documentId, workItemRef, denialAuditId, signedAuditId },
-] = matches;
+const {
+  origin,
+  tenantId,
+  actorRef,
+  intakeRef,
+  documentId,
+  workItemRef,
+  denialAuditId,
+  signedAuditId,
+} = selectFixture(report, mode);
 assert.equal(origin, 'http://' + host + ':' + appPort);
 assert.equal(tenantId, tenant);
 assert.equal(actorRef, actor);
