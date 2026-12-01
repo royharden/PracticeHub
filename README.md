@@ -220,8 +220,13 @@ if ($LASTEXITCODE) { throw 'Container stop failed' }
   and 31 ordered capability events, and intake remained scaffolded. Database catalog
   samples showed two distinct disposable copies, then one, then zero.
 
-- **Pending release checks.** The evaluator walkthrough and public verification on
-  the final README-integrated candidate are pending.
+- **Release checks.** At `89e9b1f`, an independent evaluator followed the Windows
+  quickstart from a clean checkout and passed one signed staff journey. The restricted
+  readback matched after an app-only restart and again after session renewal. The
+  eight-case result above comes from seven cases at `f3dcc013` and the filing refusal
+  at `9e89fdaf`. The public verifier (`node tools/scripts/verify.mjs --public`) exited
+  zero at `89e9b1f` and again at the published commit `a243070`, which added only a
+  disposition note.
 - The staff journey was run on this tree at commit `cbca5fb` on November 28, 2026,
   through `pnpm local:staff` against a synthetic PostgreSQL and MinIO stack whose volumes
   were retained from an earlier run: all 51 migrations were already present and the 27
