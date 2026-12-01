@@ -266,8 +266,8 @@ if ($LASTEXITCODE) { throw 'Container stop failed' }
 - Nothing has been deployed. Production hosting, real vendor integrations, real patient
   data, backup and restore, and the full practice test suite are unverified.
 - Simulated signing has no legal effect and gives no real-person identity assurance.
-- Requirements, planning documents and private tooling are kept out of this repository,
-  so the private verification gates in `pnpm verify` do not run from a fresh clone. The
+- A fresh clone lacks the private inputs required by `pnpm verify`.
+  Full verification attempts the private checks and fails if a required private input is unavailable. The
   root scripts `verify:publication`, `verify:temporal` and `export:public` point at such
   private files and fail in a clone with a missing-file error. The subset a clone can
   run is `node tools/scripts/verify.mjs --public`.
