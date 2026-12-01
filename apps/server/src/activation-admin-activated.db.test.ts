@@ -286,7 +286,8 @@ describe('activation administrator transitions on a throwaway database', () => {
     expect(await response.json()).toEqual({ status: 'refused', reasons: ['illegal-transition'] });
     expect(await grant()).toEqual(before);
     expect(await events()).toEqual(eventsBefore);
-    expect(await auditsSince(auditsBefore)).toEqual([
+    const added = await auditsSince(auditsBefore);
+    expect(added).toEqual([
       {
         audit_id: expect.stringMatching(/^activation-refused-[0-9a-f-]{36}$/),
         stream: 'authority-decision',
@@ -305,5 +306,10 @@ describe('activation administrator transitions on a throwaway database', () => {
         synthetic: true,
       },
     ]);
+    const denialQuery =
+      'SELECT audit_id FROM audit_evidence.audit_event WHERE tenant_id = $1 AND audit_id = $2';
+    const denialKey = [tenantId, added[0]?.['audit_id']];
+    expect(await readAsApp(denialQuery, denialKey)).toEqual([{ audit_id: denialKey[1] }]);
+    expect(await readAsApp(denialQuery, denialKey, 'riverbend-synthetic')).toEqual([]);
   });
 });
