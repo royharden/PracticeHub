@@ -487,6 +487,22 @@ describe('owned-target commands refuse before any effect', () => {
       /volume that is not the project's own/,
     ],
     [
+      'migrate refuses a database container whose init directory is mounted writable',
+      (item) => {
+        ((item['Mounts'] as Json[])[1] as Json)['RW'] = true;
+      },
+      /volume that is not the project's own/,
+    ],
+    [
+      'migrate refuses a database container that publishes a second port besides 5432/tcp',
+      (item) => {
+        ((item['HostConfig'] as Json)['PortBindings'] as Json)['8080/tcp'] = [
+          { HostIp: '127.0.0.1', HostPort: '20015' },
+        ];
+      },
+      /publish exactly one port/,
+    ],
+    [
       'migrate refuses a database container that is not running',
       (item) => {
         (item['State'] as Json)['Running'] = false;
