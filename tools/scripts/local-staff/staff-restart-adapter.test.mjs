@@ -467,7 +467,9 @@ test(
               child.stdin.once('error', reject);
               child.stdin.end(payload, resolve);
             });
-            await new Promise((resolve) => setTimeout(resolve, 2000));
+            // Only the external PID collector needs an observation window.
+            if (process.env.PH_STAFF_ADAPTER_PID_RECEIPT)
+              await new Promise((resolve) => setTimeout(resolve, 2000));
           },
           requestStop: () => child.kill(),
         };
@@ -484,7 +486,21 @@ test(
       for (const r of a.snapshot().owned) await a.stop(r.token);
     });
     const state = await a.restart();
-    assert.equal(state.stage, 'generation2-ready');
+    assert.equal(
+      state.stage,
+      'generation2-ready',
+      JSON.stringify({
+        stage: state.stage,
+        incomplete: state.incomplete,
+        owned: state.owned.map(({ generation, ready, closed, failed, stopRequested }) => ({
+          generation,
+          ready,
+          closed,
+          failed,
+          stopRequested,
+        })),
+      }),
+    );
     assert.equal(observations.length, 2);
     assert.notEqual(observations[0].pid, observations[1].pid);
     assert.ok(observations[0].closeUtc <= observations[1].spawnRequestedUtc);
