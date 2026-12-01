@@ -4,6 +4,10 @@ import {
   createSyntheticActivationHost,
   type SyntheticActivationEnrollment,
 } from './activation-console-synthetic-host.js';
+import {
+  adminTransitionPath,
+  createSyntheticActivationHttp,
+} from './activation-console-synthetic-http.js';
 
 const tenantId = 'northwind-synthetic';
 const at = '2026-11-20T10:00:00.000Z';
@@ -163,6 +167,7 @@ function fixture() {
     host: createSyntheticActivationHost(pool, enrollment, () => at),
     calls,
     audits,
+    committedAuditCount: () => committedAudits,
     faults,
     discarded: () => discarded,
     pool,
@@ -189,6 +194,83 @@ it('composes the dedicated active admin with the restricted transaction and refr
     'simulated',
   );
   expect(calls.filter((q) => q === 'BEGIN')).toHaveLength(2);
+});
+it('audits a repeated transition and rejects a wrong CSRF value before any SQL', async () => {
+  const { host, calls, audits, committedAuditCount } = fixture();
+  const origin = 'http://127.0.0.1:20999';
+  const adminCookie = 'a'.repeat(64);
+  const adminCsrf = 'b'.repeat(64);
+  const handle = createSyntheticActivationHttp({
+    origin,
+    sessionId: enrollment.admin.sessionId,
+    adminCookie,
+    adminCsrf,
+    port: host.console,
+  });
+  const post = (csrf = adminCsrf) =>
+    handle(
+      new Request(origin + adminTransitionPath, {
+        method: 'POST',
+        headers: {
+          origin,
+          cookie: 'ph_activation_admin=' + adminCookie,
+          'content-type': 'application/json',
+          'x-activation-admin-csrf': csrf,
+        },
+        body: JSON.stringify(dto),
+      }),
+    );
+
+  const accepted = await post();
+  expect(accepted.status).toBe(200);
+  expect(await accepted.json()).toEqual({ status: 'accepted', reasons: [] });
+  expect(committedAuditCount()).toBe(1);
+  const firstAudit = structuredClone(audits[0]);
+  const beforeRetry = calls.length;
+
+  const repeat = await post();
+  expect(repeat.status).toBe(403);
+  expect(await repeat.json()).toEqual({ status: 'refused', reasons: ['illegal-transition'] });
+  const retrySql = calls.slice(beforeRetry);
+  const auditInsert = 'INSERT INTO audit_evidence.audit_event';
+  expect(
+    retrySql.filter((q) => q === 'BEGIN' || q === 'COMMIT' || q.includes(auditInsert)),
+  ).toEqual(['BEGIN', expect.stringContaining(auditInsert), 'COMMIT']);
+  expect(retrySql.at(-1)).toBe('COMMIT');
+  expect(retrySql).not.toContain('ROLLBACK');
+  expect(retrySql).not.toContainEqual(
+    expect.stringContaining('INSERT INTO platform_core.capability_event'),
+  );
+  expect(retrySql).not.toContainEqual(
+    expect.stringContaining('UPDATE platform_core.capability_grant'),
+  );
+  expect(committedAuditCount()).toBe(2);
+  expect(audits).toHaveLength(2);
+  expect(audits[0]).toEqual(firstAudit);
+  const denial = audits[1];
+  expect(denial?.slice(0, 5)).toEqual([
+    tenantId,
+    expect.stringMatching(/^activation-refused-[0-9a-f-]{36}$/),
+    'authority-decision',
+    'capability-transition-refused',
+    'synthetic-admin',
+  ]);
+  expect(denial?.[7]).toBe('deny');
+  expect(JSON.parse(String(denial?.[19]))).toEqual({
+    capability_id: 'documents.intake',
+    grant_state: 'simulated',
+    checkpoint: 'activation-console-transition',
+    to_state: 'simulated',
+    refusal_codes: 'illegal-transition',
+  });
+
+  const beforeCsrf = calls.length;
+  const csrfRejected = await post('c'.repeat(64));
+  expect(csrfRejected.status).toBe(403);
+  expect(await csrfRejected.json()).toEqual({ error: 'csrf-refused' });
+  expect(calls).toHaveLength(beforeCsrf);
+  expect(audits).toHaveLength(2);
+  expect(committedAuditCount()).toBe(2);
 });
 it('rejects shared enrollment, ordinary staff, inactive admins and privileged DB roles', async () => {
   const { host, calls, faults, pool } = fixture();
