@@ -346,6 +346,31 @@ async function proofControlSelfChecks() {
     await rejected;
     assert.equal(app.closed, signerFailedBeforeStop);
   }
+  // A later signer error must still wait for the healthy app's close receipt.
+  {
+    const app = trackOwnedServer(new FakeChild(() => true));
+    const signer = trackOwnedServer(new FakeChild(() => true));
+    let outcome = 'pending';
+    stopOwnedServers([app, signer]).then(
+      () => {
+        outcome = 'success';
+      },
+      (error) => {
+        outcome = error.message;
+      },
+    );
+    assert.deepEqual([app.child.calls, signer.child.calls], [1, 1]);
+    await Promise.resolve();
+    signer.child.emit('error', new Error('signer failed during shutdown'));
+    await Promise.resolve();
+    assert.equal(outcome, 'pending');
+    assert.equal(app.closed, false);
+    app.child.emit('close', 0);
+    await Promise.resolve();
+    assert.equal(outcome, 'Owned server custody unknown: child error.');
+    assert.equal(app.closed, true);
+    assert.equal(signer.closed, false);
+  }
   const { PassThrough } = await import('node:stream');
   const input = new PassThrough();
   const app = trackOwnedServer(new FakeChild(() => true));
