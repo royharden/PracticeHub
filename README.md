@@ -94,14 +94,22 @@ slot in 20000–20099. The host operator
 supplies the installed `ports.py` path and an available private Docker subnet of the
 form `10.x.y.0/28`. These are host prerequisites. The checkout supplies the target generator.
 
-Run the following from the checkout root. Use the owner name assigned to you on this
-host. Each initial demo uses a new claim, two empty volumes and an empty private
+Check the tool versions from the checkout root before claiming ports.
+
+```powershell
+if ((node --version) -ne 'v24.18.0' -or $LASTEXITCODE -ne 0) { throw 'PowerShell requires Node 24.18.0.' }
+if ((pnpm --version) -ne '11.9.0' -or $LASTEXITCODE -ne 0) { throw 'PowerShell requires pnpm 11.9.0.' }
+$nestedPnpm = cmd.exe /d /c pnpm --version
+if ($LASTEXITCODE -ne 0 -or "$nestedPnpm" -ne '11.9.0') {
+  throw 'Put the directory containing pnpm.cmd for pnpm 11.9.0 first on PATH, then rerun this check.'
+}
+```
+
+After the version checks pass, use the owner name assigned to you on this host.
+Each initial demo uses a new claim, two empty volumes and an empty private
 directory outside the checkout. Keep the directory for subsequent restarts.
 
 ```powershell
-node --version
-pnpm --version
-cmd.exe /d /c pnpm --version   # must also print 11.9.0
 $ports = (Resolve-Path (Read-Host 'Path to installed agent-ports scripts\ports.py')).Path
 $pnpmCli = (Resolve-Path (Read-Host 'Path to pnpm 11.9.0 bin\pnpm.cjs')).Path
 $owner = Read-Host 'Your agent-ports owner name'
