@@ -162,32 +162,32 @@ function trackOwnedServer(child) {
 }
 function stopOwnedServers(records, timeoutMs = 5000) {
   return new Promise((resolveStop, rejectStop) => {
-    if (records.some((record) => !ownedServerRecords.has(record) || record.error)) {
-      rejectStop(new Error('Owned server custody unknown: unowned/error record.'));
+    if (records.some((record) => !ownedServerRecords.has(record))) {
+      rejectStop(new Error('Owned server custody unknown: unowned record.'));
       return;
     }
-    const pending = new Set(records.filter((record) => !record.closed));
-    if (!pending.size) {
-      resolveStop();
-      return;
-    }
-    let settled = false;
+    const pending = new Set(records.filter((record) => !record.closed && !record.error));
+    let failure = records.some((record) => record.error)
+      ? new Error('Owned server custody unknown: child error.')
+      : null;
+    let issuingStops = true;
     const subscriptions = [];
     let timer;
-    const finish = (error) => {
-      if (settled) return;
-      settled = true;
+    const finish = () => {
       clearTimeout(timer);
       for (const off of subscriptions) off();
-      if (error) rejectStop(error);
+      if (failure) rejectStop(failure);
       else resolveStop();
     };
+    const observed = (record, error) => {
+      failure ??= error;
+      pending.delete(record);
+      if (!issuingStops && !pending.size) finish();
+    };
     for (const record of pending) {
-      const closed = () => {
-        pending.delete(record);
-        if (!pending.size) finish();
-      };
-      const failed = () => finish(new Error('Owned server custody unknown: child error.'));
+      const closed = () => observed(record, null);
+      const failed = () =>
+        observed(record, new Error('Owned server custody unknown: child error.'));
       record.child.once('close', closed);
       record.child.once('error', failed);
       subscriptions.push(() => {
@@ -195,20 +195,26 @@ function stopOwnedServers(records, timeoutMs = 5000) {
         record.child.off('error', failed);
       });
     }
-    timer = setTimeout(
-      () => finish(new Error('Owned server custody unknown: close deadline.')),
-      timeoutMs,
-    );
-    for (const record of [...pending]) {
-      if (settled) break;
+    for (const record of pending) {
       // ChildProcess.kill uses its retained process handle; never process.kill(pid) or taskkill.
       // An exit without the observed close cannot be reinterpreted as current ownership.
       try {
         if (!record.child.kill())
-          finish(new Error('Owned server custody unknown: retained handle refused stop.'));
+          observed(
+            record,
+            new Error('Owned server custody unknown: retained handle refused stop.'),
+          );
       } catch {
-        finish(new Error('Owned server custody unknown: retained handle stop threw.'));
+        observed(record, new Error('Owned server custody unknown: retained handle stop threw.'));
       }
+    }
+    issuingStops = false;
+    if (!pending.size) finish();
+    else {
+      timer = setTimeout(() => {
+        failure ??= new Error('Owned server custody unknown: close deadline.');
+        finish();
+      }, timeoutMs);
     }
   });
 }
@@ -303,11 +309,13 @@ async function proofControlSelfChecks() {
   await assert.rejects(stopOwnedServers([record], 20), /custody unknown/);
   assert.equal(child.calls, 1);
   child = new FakeChild(() => true);
+  const ownedPeer = trackOwnedServer(new FakeChild(() => true));
   await assert.rejects(
-    stopOwnedServers([{ child, closed: false, error: null }], 20),
+    stopOwnedServers([ownedPeer, { child, closed: false, error: null }], 20),
     /custody unknown/,
   );
   assert.equal(child.calls, 0);
+  assert.equal(ownedPeer.child.calls, 0);
   child = new FakeChild((self) => {
     self.emit('error', new Error('fake stop error'));
     return true;
@@ -317,6 +325,27 @@ async function proofControlSelfChecks() {
   record = trackOwnedServer(child);
   await assert.rejects(stopOwnedServers([record], 5), /deadline/);
   assert.equal(record.closed, false);
+  for (const signerFailedBeforeStop of [true, false]) {
+    const app = trackOwnedServer(new FakeChild(() => signerFailedBeforeStop));
+    const signer = trackOwnedServer(new FakeChild(() => true));
+    if (signerFailedBeforeStop) {
+      signer.child.emit('error', new Error('signer failed to start'));
+      signer.child.emit('close', -1);
+    }
+    const healthy = signerFailedBeforeStop ? app : signer;
+    let settled = false;
+    const result = stopOwnedServers([app, signer]).finally(() => {
+      settled = true;
+    });
+    const rejected = assert.rejects(result, /custody unknown/);
+    assert.equal(app.child.calls, 1);
+    assert.equal(signer.child.calls, signerFailedBeforeStop ? 0 : 1);
+    await Promise.resolve();
+    assert.equal(settled, false);
+    healthy.child.emit('close', 0);
+    await rejected;
+    assert.equal(app.closed, signerFailedBeforeStop);
+  }
   const { PassThrough } = await import('node:stream');
   const input = new PassThrough();
   const app = trackOwnedServer(new FakeChild(() => true));
