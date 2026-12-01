@@ -214,7 +214,8 @@ test(
           },
         );
         // Gives the external evidence collector time to query only this exact owned PID.
-        await new Promise((resolve) => setTimeout(resolve, 2000));
+        if (process.env.PH_RESTART_TEST_PID_RECEIPT)
+          await new Promise((resolve) => setTimeout(resolve, 2000));
         return token;
       },
     });
@@ -222,7 +223,21 @@ test(
       for (const row of s.snapshot().owned) await s.stop(row.token);
     });
     const state = await s.restart();
-    assert.equal(state.stage, 'generation2-ready');
+    assert.equal(
+      state.stage,
+      'generation2-ready',
+      JSON.stringify({
+        stage: state.stage,
+        incomplete: state.incomplete,
+        owned: state.owned.map(({ generation, ready, closed, failed, stopRequested }) => ({
+          generation,
+          ready,
+          closed,
+          failed,
+          stopRequested,
+        })),
+      }),
+    );
     assert.equal(evidence.length, 2);
     assert.notEqual(evidence[0].pid, evidence[1].pid);
     assert.ok(evidence[0].closeUtc <= evidence[1].spawnRequestedUtc);
