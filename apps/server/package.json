@@ -8,7 +8,7 @@
     "build": "pnpm --filter @practicehub/web run build:server",
     "lint": "eslint src --max-warnings=0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run --passWithNoTests && node --test test-support/staff-journey/report-fixture.test.mjs",
     "test:db": "vitest run --config vitest.db.config.ts",
     "test:db:throwaway": "vitest run --config vitest.db-throwaway.config.ts"
   },
