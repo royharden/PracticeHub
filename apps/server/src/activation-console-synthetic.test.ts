@@ -251,3 +251,43 @@ it('rolls back the inserted event if the scoped projection cannot advance', asyn
       ?.currentState,
   ).toBe('scaffolded');
 });
+
+it('switches the capability off without proofs, refuses a second off, and switches on again', async () => {
+  const { service } = fixture();
+  const off = { ...dto, targetState: 'scaffolded', approvalIds: [], evidenceIds: [] };
+  const read = async () =>
+    (await service.loadSnapshot('admin', tenantId)).modules.find((m) => m.moduleId === moduleId);
+  const grant = () =>
+    db
+      .prepare(
+        'SELECT state, evidence_refs FROM platform_core.capability_grant WHERE tenant_id=? AND capability_id=?',
+      )
+      .get(tenantId, moduleId);
+  // Off is not offered, and is refused, while the capability is already off.
+  expect((await read())?.allowedTransitions.map((t) => t.targetState)).toEqual([targetState]);
+  expect(await service.requestTransition('admin', off)).toEqual({
+    status: 'refused',
+    reasons: ['stale-from-state'],
+  });
+  expect(await service.requestTransition('admin', dto)).toMatchObject({ status: 'accepted' });
+  expect(await read()).toMatchObject({
+    currentState: 'simulated',
+    allowedTransitions: [
+      { targetState: 'scaffolded', permitted: true },
+      { targetState, permitted: false },
+    ],
+  });
+  expect(await service.requestTransition('admin', off)).toEqual({
+    status: 'accepted',
+    reasons: [],
+  });
+  // The grant keeps the evidence it was switched on with: staff sessions refuse an empty list.
+  expect(grant()).toMatchObject({ state: 'scaffolded', evidence_refs: '["synthetic:receipt"]' });
+  expect(JSON.parse(String(audits.at(-1)?.[19]))).toEqual({
+    capability_id: moduleId,
+    from_state: 'simulated',
+    to_state: 'scaffolded',
+  });
+  expect(await service.requestTransition('admin', dto)).toMatchObject({ status: 'accepted' });
+  expect(grant()).toMatchObject({ state: 'simulated' });
+});

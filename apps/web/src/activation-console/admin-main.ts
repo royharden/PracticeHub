@@ -1,4 +1,5 @@
 import '../staff/style.css';
+import { auditEntries, mountAuditTrail } from '../audit/audit-view.js';
 import { mountActivationConsole } from './index.js';
 import type {
   ActivationConsolePortV1,
@@ -11,6 +12,8 @@ import type {
 // itself is never readable here. Every state shown comes from the snapshot endpoint.
 const snapshotPath = '/api/activation-admin/snapshot';
 const transitionPath = '/api/activation-admin/transition';
+const auditPath = '/api/activation-admin/audit';
+const auditTrailPath = '/api/activation-admin/audit-trail';
 const tenantId = 'northwind-synthetic';
 
 export function createAdminPort(csrf: string, request: typeof fetch): ActivationConsolePortV1 {
@@ -53,6 +56,22 @@ export async function startAdminConsole(page: Document, request: typeof fetch): 
   if (host === null || status === null) throw new Error('Activation page is incomplete.');
   if (!csrf) {
     status.textContent = 'This page was not issued to an activation administrator.';
+    return;
+  }
+  // The server sends this same page at the audit address; there it shows the trail instead.
+  if (page.location.pathname === auditPath) {
+    const heading = page.querySelector('h1');
+    if (heading !== null) heading.textContent = 'Audit';
+    page.title = 'PracticeHub audit';
+    await mountAuditTrail(host, async () => {
+      const response = await request(auditTrailPath, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (!response.ok) throw new Error('The audit trail is unavailable.');
+      return auditEntries(await response.json());
+    }).refresh();
+    status.textContent = 'Audit page loaded.';
     return;
   }
   const port = createAdminPort(csrf, request);

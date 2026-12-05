@@ -5,6 +5,7 @@ import type {
 } from '../../../modules/platform-core/src/activation-console-read-model.js';
 import {
   createSyntheticActivationHttp,
+  adminAuditTrailPath,
   adminSnapshotPath,
   adminTransitionPath,
 } from './activation-console-synthetic-http.js';
@@ -134,4 +135,41 @@ it('preserves a governed refusal and reports a lost commit reply as unconfirmed'
   expect(uncertain.status).toBe(503);
   expect(await uncertain.json()).toEqual({ error: 'transition-unconfirmed' });
   expect(port.loadSnapshot).not.toHaveBeenCalled();
+});
+
+it('serves the audit trail to the administrator cookie only, and accepts the switch-off target', async () => {
+  const { port } = fixture();
+  const entries = [
+    {
+      auditId: 'deny-1',
+      when: '2026-12-05T10:00:00Z',
+      who: 'np-morgan-lee',
+      what: 'capability-check',
+      about: 'documents.intake',
+      patient: null,
+      outcome: 'deny',
+    },
+  ];
+  const auditTrail = vi.fn(async () => entries);
+  const handle = createSyntheticActivationHttp({
+    origin,
+    sessionId,
+    adminCookie,
+    adminCsrf,
+    port,
+    auditTrail,
+  });
+  const get = (cookie: string) =>
+    handle(new Request(origin + adminAuditTrailPath, { headers: { cookie } }));
+  // An ordinary staff browser holds only its own cookie.
+  expect((await get('ph_staff=' + 'c'.repeat(64))).status).toBe(401);
+  expect(auditTrail).not.toHaveBeenCalled();
+  const answer = await get(headers.cookie);
+  expect(answer.status).toBe(200);
+  expect(await answer.json()).toEqual({ entries });
+  expect(auditTrail).toHaveBeenCalledWith(sessionId);
+
+  const off = { ...dto, targetState: 'scaffolded' };
+  expect((await handle(mutation({}, JSON.stringify(off)))).status).toBe(200);
+  expect(port.requestTransition).toHaveBeenCalledWith(sessionId, off);
 });
