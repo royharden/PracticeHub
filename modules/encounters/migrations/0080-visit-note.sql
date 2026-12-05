@@ -14,10 +14,15 @@ CREATE TABLE IF NOT EXISTS encounters.visit (
   visit_id text NOT NULL CHECK (visit_id ~ '^visit-[a-f0-9]{24}$'),
   person_id text NOT NULL,
   assigned_clinician_ref text NOT NULL,
+  -- The booked appointment the visit was opened from, when there is one. At most one visit each.
+  appointment_id text,
   opened_at timestamptz NOT NULL,
   synthetic boolean NOT NULL CHECK (synthetic),
   PRIMARY KEY (tenant_id, visit_id)
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS visit_one_per_appointment
+  ON encounters.visit (tenant_id, appointment_id) WHERE appointment_id IS NOT NULL;
 
 -- One row per note. An addendum is its own row; the note it amends is never rewritten.
 CREATE TABLE IF NOT EXISTS encounters.visit_note (
