@@ -83,91 +83,70 @@ start Turbo from inside the pnpm store. If the store sits under a long path and 
 long paths are off, they stop at once with `spawn ...turbo.exe ENOENT`. Keep the store on
 a short path; package-scoped `pnpm --filter` runs are not affected.
 
-## Run the synthetic staff demo on Windows
+## Run
 
-Use a clean checkout in PowerShell with Git, Node 24.18.0, pnpm 11.9.0, Python 3.8+
-and Docker Desktop running Linux containers. The terminal must resolve `node`, `pnpm`,
-`python.exe`, `docker.exe` and the standalone `docker-compose.exe`. The build also
-invokes `pnpm` from a nested Windows command prompt. The supported host has the
-agent-ports utility and a registered `ph` project in `C:\agent-ports` with a free
-slot in 20000–20099. The host operator
-supplies the installed `ports.py` path and an available private Docker subnet of the
-form `10.x.y.0/28`. These are host prerequisites. The checkout supplies the target generator.
+`pnpm demo:start` starts the staff workspace, the member portal and the administrator
+console together on synthetic data, on loopback only. `pnpm demo:stop` closes them.
 
-Check the tool versions from the checkout root before claiming ports.
+**Host prerequisites (Windows, PowerShell).** Git, Node 24.18.0, pnpm 11.9.0, Python 3.8+
+and Docker Desktop running Linux containers, with `node`, `pnpm`, `python.exe`,
+`docker.exe` and the standalone `docker-compose.exe` on `PATH`. The host has the
+agent-ports utility with a registered `ph` project in `C:\agent-ports` and a free slot
+in 20000–20099. The two images must already be on the Docker engine; nothing is pulled
+automatically. If they are absent, run `docker pull` for
+`postgres@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777` and
+`docker.io/jcometki/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e`.
 
-```powershell
-if ((node --version) -ne 'v24.18.0' -or $LASTEXITCODE -ne 0) { throw 'PowerShell requires Node 24.18.0.' }
-if ((pnpm --version) -ne '11.9.0' -or $LASTEXITCODE -ne 0) { throw 'PowerShell requires pnpm 11.9.0.' }
-$nestedPnpm = cmd.exe /d /c pnpm --version
-if ($LASTEXITCODE -ne 0 -or "$nestedPnpm" -ne '11.9.0') {
-  throw 'Put the directory containing pnpm.cmd for pnpm 11.9.0 first on PATH, then rerun this check.'
+**Host settings.** Create `practicehub.local.json` in the checkout root (Git ignores it):
+
+```json
+{
+  "owner": "your agent-ports owner name",
+  "subnet": "10.245.90.0/28",
+  "portsScript": "C:\\path\\to\\agent-ports\\scripts\\ports.py"
 }
 ```
 
-After the version checks pass, use the owner name assigned to you on this host.
-Each initial demo uses a new claim, two empty volumes and an empty private
-directory outside the checkout. Keep the directory for subsequent restarts.
+`subnet` is a private Docker subnet of the form `10.x.y.0/28` that no other network on
+this host uses. Optional keys: `instance` (the `ph` slot name; by default one is derived
+from the checkout path), `runtimeDir` (by default `%LOCALAPPDATA%\PracticeHub\<instance>`),
+and `python`, `docker`, `compose`, `pnpm` (absolute paths, for tools that are not on
+`PATH`; `pnpm` is the `bin\pnpm.cjs` file). A settings file elsewhere is named with
+`pnpm demo:start --host <path>` or the `PH_DEMO_HOST` environment variable.
 
-```powershell
-$ports = (Resolve-Path (Read-Host 'Path to installed agent-ports scripts\ports.py')).Path
-$pnpmCli = (Resolve-Path (Read-Host 'Path to pnpm 11.9.0 bin\pnpm.cjs')).Path
-$owner = Read-Host 'Your agent-ports owner name'
-$subnet = Read-Host 'Available Docker subnet (10.x.y.0/28)'
-$instance = 'staff-' + [guid]::NewGuid().ToString('N').Substring(0,12)
-$runtime = Join-Path $env:LOCALAPPDATA "PracticeHub\$instance"
-$python = (Get-Command python.exe).Source
-$docker = (Get-Command docker.exe).Source
-$compose = (Get-Command docker-compose.exe).Source
-
-& $python $ports claim --project ph --instance $instance --owner $owner --kind demo --services db,sim,web,console,signer
-if ($LASTEXITCODE) { throw 'Port claim failed' }
-& $python $ports check "ph/$instance"
-if ($LASTEXITCODE) { throw 'Port check failed' }
-New-Item -ItemType Directory -Path $runtime -ErrorAction Stop | Out-Null
-node tools/scripts/local-staff/prepare-target.mjs --runtime "$runtime" --instance $instance --owner "$owner" --subnet $subnet --docker "$docker" --compose "$compose" --python "$python" --portsScript "$ports" --pnpm "$pnpmCli"
-if ($LASTEXITCODE) { throw 'Target preparation failed' }
-$target = Join-Path $runtime 'target.json'
-```
-
-Install the locked dependencies with a short Windows store path. If your profile path
-is long, substitute a shorter writable absolute path for `$env:LOCALAPPDATA\ph-store`. Provision the two
-images on the Docker Desktop Linux engine before launch. If they are absent, their
-exact references are `postgres@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777`
-and `docker.io/jcometki/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e`.
-Run `docker pull <reference>` for each missing image.
+**Start.** Install with a short store path, then start:
 
 ```powershell
 pnpm install --frozen-lockfile --ignore-scripts --store-dir "$env:LOCALAPPDATA\ph-store"
-if ($LASTEXITCODE) { throw 'Dependency install failed' }
-pnpm local:staff:build
-if ($LASTEXITCODE) { throw 'Build failed' }
-pnpm local:staff --config "$target" --wrong-signer
+pnpm demo:start
 ```
 
-Check the printed SHA-256 of seed 024 against its committed LF bytes,
-`0742ce14a7ebd2ecfb2229bafc5d5fa77c639447658a561a929ee63df7141039`. A fresh
-launch reports migrations applied and zero already applied. Open the printed
-**Staff workspace** URL on the claim's `web` port. The `signer` port serves the
-wrong-signer fixture. Choose **Connect synthetic staff session**, check **Collection
-consent recorded**, then choose **Submit intake**, **File document** and **Request
-simulated signature** in that order. The signature has no legal effect.
+The first start claims the slot (or reuses the claim named by `instance`), builds, starts
+PostgreSQL and MinIO, applies the migrations and synthetic seeds, and starts the app in
+the background. It takes a few minutes, asks nothing, and then prints the addresses:
 
-Use the launcher's foreground shutdown command even if the child banner mentions Ctrl+C.
-Type `stop` and press Enter in the launcher terminal. Wait for
-`All owned staff server handles closed.` and a successful command exit.
-PostgreSQL and MinIO retain the records. To restart from the same checkout, run
-`pnpm local:staff --config "$target" --wrong-signer --app-only`. The staff session
-idle-expires after five minutes. Stop the app and add `--new-session` to that restart
-command to resume with a fresh staff session. App-only startup skips migrations and seeds.
-Each launch has a 30-minute upper bound. After the final `stop`, stop your two
-containers and record their stopped state. Keep both volumes for readback.
+- **Staff workspace** `http://127.0.0.1:<web port>/`. Choose **Connect synthetic staff
+  session**, check **Collection consent recorded**, then **Submit intake**, **File
+  document** and **Request simulated signature**. The signature has no legal effect.
+- **Member portal** `/member/intake`. It needs the `ph_member` cookie whose value is in
+  `member-cookie.json` in the runtime directory.
+- **Administrator** `/api/activation-admin/console`. Its cookie and CSRF value are in
+  `admin-cookie.json` in the runtime directory.
 
-```powershell
-docker stop "ph-$instance-db" "ph-$instance-sim"
-if ($LASTEXITCODE) { throw 'Container stop failed' }
-& $python $ports observe "ph/$instance"
-```
+The launcher's output is in `demo.log` in the runtime directory. Sessions idle-expire
+after five minutes, and the app closes by itself after eight hours.
+
+**Stop and resume.** `pnpm demo:stop` closes the app through its launcher, stops the two
+containers, checks that the ports are closed and keeps both volumes. `pnpm demo:start`
+then resumes with the same data and fresh staff, member and administrator sessions; it
+does not migrate or seed again. If the migrations or seeds in the checkout have changed
+since the database was created, the start refuses: give `instance` a new name for a fresh
+database (the old one is kept).
+
+The demo is built on the lower-level launcher `tools/scripts/local-staff.mjs`
+(`pnpm local:staff --config <target.json>`), which runs in the foreground, is closed by
+typing `stop`, and takes the switches `--member`, `--activation-admin`,
+`--journey-activation`, `--app-only`, `--new-session` and `--wrong-signer`.
 
 ## Status and limits
 

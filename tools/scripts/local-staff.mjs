@@ -16,7 +16,9 @@ import {
   checkActivationProofs,
   enrollActivationAdmin,
   enrollMember,
+  newShellConnections,
   openNewSession,
+  readInstanceSettings,
   requireEmptyDatabase,
   requireSeedOnlyCapabilityEvents,
   seededCapabilityEventIds,
@@ -43,6 +45,9 @@ const withMember = options.includes('--member');
 // A separate kind of launch from the staff journey: enroll the synthetic activation administrator
 // and skip the journey capability activation, so the console has a transition left to approve.
 const withAdmin = options.includes('--activation-admin');
+// With --activation-admin: apply the journey capability activation anyway, so one launch serves
+// the staff journey, the member page and the administrator console (the v1 demo).
+const journeyActivation = options.includes('--journey-activation');
 // Accepted for this round only: the claim-owner check is now the only mode (WP-GATE).
 const pilot = options.includes('--pilot');
 let target;
@@ -420,6 +425,7 @@ try {
           '--new-session',
           '--member',
           '--activation-admin',
+          '--journey-activation',
           '--pilot',
         ].includes(o),
     )
@@ -622,6 +628,8 @@ let seedPaths, psqlArguments, runMigrationsAsync, migrations, seeds, activation;
 let sessionId;
 let memberSessionId;
 let adminSessionId;
+// The clinician and second-practice doors of the home page; undefined without their seed.
+let connections;
 const newId = (kind) => `nsn-${kind}-journey-${randomBytes(6).toString('hex')}`;
 // The fixed synthetic proof catalog, read before any effect.
 let adminProofs;
@@ -639,7 +647,9 @@ if (appOnly) {
     const resume = { target, tenantId, wrongSigner: withSigner, compose, run };
     sessionId = await resumeInstance(resume);
     requireSetupKind(target, withSigner, withAdmin);
+    connections = readInstanceSettings(target, withSigner).connections;
     if (newSession) {
+      if (connections) connections = newShellConnections(newId);
       if (withMember) memberSessionId = newId('member');
       if (withAdmin) adminSessionId = newId('admin');
       sessionId = await openNewSession({
@@ -647,6 +657,7 @@ if (appOnly) {
         sessionId: newId('staff'),
         memberSessionId,
         adminSessionId,
+        connections,
       });
     } else {
       if (withMember) memberSessionId = await resumeMemberSession(resume);
@@ -702,6 +713,9 @@ if (appOnly) {
   sessionId = newId('staff');
   if (withMember) memberSessionId = newId('member');
   if (withAdmin) adminSessionId = newId('admin');
+  // Their people exist only once the shell personas seed is in the seed list.
+  if (seedPaths.some((path) => path.endsWith('-shell-personas-seed.sql')))
+    connections = newShellConnections(newId);
 }
 const webRoot = join(root, 'apps/web/dist');
 const serverEntry = join(root, 'apps/server/dist/staff-main.js');
@@ -815,7 +829,7 @@ if (!appOnly) {
 
   // On every run: re-seeding resets these grants, and this file restores them. An
   // activation-admin launch leaves them scaffolded for the console to transition.
-  if (withAdmin)
+  if (withAdmin && !journeyActivation)
     console.log(
       'Skipping the journey capability activation (--activation-admin): documents.intake stays scaffolded, so the staff journey would refuse at filing on this database.',
     );
@@ -837,13 +851,14 @@ if (!appOnly) {
     'bucket setup',
   );
 
-  const sessions = { sessionId, memberSessionId, adminSessionId };
+  const sessions = { sessionId, memberSessionId, adminSessionId, connections };
   required(await psql(sessionRowsSql(tenantId, sessions), psqlArguments), 'synthetic sessions');
   saveInstanceSettings(target, { ...sessions, wrongSigner: withSigner });
 }
 
-// Only the web app gets the member and administrator blocks; the wrong-signer app verifies
+// Only the web app gets the connections and the member and administrator blocks; the wrong-signer app verifies
 // someone else. A file left by a killed earlier launch is cleared when its switch is off.
+if (connections) config.connections = connections;
 if (!withAdmin) rmSync(join(target.runtimeDir, 'admin-cookie.json'), { force: true });
 else {
   const enrolled = enrollActivationAdmin(

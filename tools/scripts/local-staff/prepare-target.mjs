@@ -7,29 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { resolveClaimedTarget } from './config.mjs';
 
-export function prepareTarget(values, root, options) {
-  if (!isAbsolute(values.runtime))
-    throw new Error('Private --runtime must be an absolute directory');
-  const runtimeDir = realpathSync(values.runtime);
-  if (readdirSync(runtimeDir).length) throw new Error('Private runtime directory must be empty');
-
-  const config = {
-    schema: 1,
-    synthetic: true,
-    requireFreshStorage: true,
-    instance: values.instance,
-    owner: values.owner,
-    sourceRoot: root,
-    runtimeDir,
-    maxRunSeconds: 1800,
-    subnet: values.subnet,
-    tools: Object.fromEntries(
-      ['docker', 'compose', 'python', 'portsScript', 'pnpm'].map((key) => [key, values[key]]),
-    ),
-    sourcePins: {},
-  };
-
-  // Compare the exact checkout bytes to committed blobs before approving their SHA-256 pins.
+/** SHA-256 pins of the launcher's approved inputs, after comparing the exact checkout bytes to
+ * the committed blobs at HEAD. */
+export function sourcePins(root) {
+  const pins = {};
   const required = ['compose.yaml', 'compose.staff-local.yaml', 'package.json', 'pnpm-lock.yaml'];
   const files = execFileSync(
     'git',
@@ -64,8 +45,32 @@ export function prepareTarget(values, root, options) {
       .update(bytes)
       .digest('hex');
     if (gitHash !== blob) throw new Error(`Checkout bytes differ from HEAD: ${path}`);
-    config.sourcePins[path] = createHash('sha256').update(bytes).digest('hex');
+    pins[path] = createHash('sha256').update(bytes).digest('hex');
   }
+  return pins;
+}
+
+export function prepareTarget(values, root, options) {
+  if (!isAbsolute(values.runtime))
+    throw new Error('Private --runtime must be an absolute directory');
+  const runtimeDir = realpathSync(values.runtime);
+  if (readdirSync(runtimeDir).length) throw new Error('Private runtime directory must be empty');
+
+  const config = {
+    schema: 1,
+    synthetic: true,
+    requireFreshStorage: true,
+    instance: values.instance,
+    owner: values.owner,
+    sourceRoot: root,
+    runtimeDir,
+    maxRunSeconds: values.maxRunSeconds ?? 1800,
+    subnet: values.subnet,
+    tools: Object.fromEntries(
+      ['docker', 'compose', 'python', 'portsScript', 'pnpm'].map((key) => [key, values[key]]),
+    ),
+    sourcePins: sourcePins(root),
+  };
   resolveClaimedTarget(config, root, options);
   const output = join(runtimeDir, 'target.json');
   writeFileSync(output, JSON.stringify(config, null, 2) + '\n', { flag: 'wx', mode: 0o600 });

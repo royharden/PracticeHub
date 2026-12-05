@@ -47,7 +47,7 @@ export function validateTarget(config, claim, project, root) {
     !config.instance.startsWith('ph8'), 'legacy target forbidden');
   require(Number.isInteger(config.maxRunSeconds) &&
     config.maxRunSeconds >= 30 &&
-    config.maxRunSeconds <= 1800, 'finite run duration (30–1800 seconds) required');
+    config.maxRunSeconds <= 43200, 'finite run duration (30–43200 seconds) required');
   require(/^10\.(\d{1,3})\.(\d{1,3})\.0\/28$/.test(config.subnet ?? '') &&
     config.subnet
       .split(/[./]/)
