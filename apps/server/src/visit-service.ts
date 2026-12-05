@@ -20,10 +20,6 @@ import {
 import type { Queryable } from '../../../modules/events/src/store.js';
 import { appendAuditRecord } from '../../../modules/events/src/store.js';
 import type { AuthSession } from '../../../modules/identity/src/authn.js';
-import {
-  createAuthSessionLoader,
-  type AuthSessionLoaderOptions,
-} from '../../../modules/identity/src/auth-session-store.js';
 import type { RolePermit } from '../../../modules/identity/src/pdp.js';
 import {
   createTenantTransactionRunner,
@@ -31,8 +27,6 @@ import {
 } from '../../../packages/platform/src/tenant-transaction.js';
 
 export interface VisitDependencies {
-  /** Trusted server session lookup; reloads revocation state on every call. */
-  resolveSession(sessionId: string): Promise<AuthSession | null>;
   /** Restricted app role, SET LOCAL tenant, one real transaction, rollback on throw. */
   transaction<T>(tenantId: string, operation: (exec: Queryable) => Promise<T>): Promise<T>;
   /** Whole-second UTC instant. */
@@ -41,19 +35,10 @@ export interface VisitDependencies {
 
 export function createNativeVisitDependencies(options: {
   readonly pool: TenantPool;
-  readonly tenantForSession: AuthSessionLoaderOptions['tenantForSession'];
   now(): string;
 }): VisitDependencies {
   const runner = createTenantTransactionRunner(options.pool);
-  return {
-    resolveSession: createAuthSessionLoader({
-      transaction: runner.transaction,
-      tenantForSession: options.tenantForSession,
-      now: options.now,
-    }),
-    transaction: runner.transaction,
-    now: options.now,
-  };
+  return { transaction: runner.transaction, now: options.now };
 }
 
 export interface StaffRole {
@@ -123,16 +108,16 @@ export interface VisitOverview {
 }
 
 export interface VisitService {
-  overview(sessionId: string): Promise<VisitOverview>;
-  open(sessionId: string, request: { readonly personId: string }): Promise<VisitView>;
-  view(sessionId: string, request: { readonly visitId: string }): Promise<VisitView>;
+  overview(session: AuthSession): Promise<VisitOverview>;
+  open(session: AuthSession, request: { readonly personId: string }): Promise<VisitView>;
+  view(session: AuthSession, request: { readonly visitId: string }): Promise<VisitView>;
   save(
-    sessionId: string,
+    session: AuthSession,
     request: { readonly visitId: string; readonly soap: SoapBody },
   ): Promise<VisitView>;
-  sign(sessionId: string, request: { readonly visitId: string }): Promise<VisitView>;
+  sign(session: AuthSession, request: { readonly visitId: string }): Promise<VisitView>;
   addendum(
-    sessionId: string,
+    session: AuthSession,
     request: { readonly visitId: string; readonly reason: string; readonly soap: SoapBody },
   ): Promise<VisitView>;
 }
@@ -225,14 +210,10 @@ async function patients(exec: Queryable, tenantId: string, personId: string | nu
 }
 
 export function createVisitService(deps: VisitDependencies): VisitService {
-  async function authenticated(sessionId: string): Promise<AuthSession> {
-    const session =
-      typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 200
-        ? await deps.resolveSession(sessionId)
-        : null;
+  /** The shell reloaded this session row for the request; visits are for staff only. */
+  function authenticated(session: AuthSession): AuthSession {
     if (
       !session ||
-      session.sessionId !== sessionId ||
       session.principal !== 'staff' ||
       session.status !== 'active' ||
       !session.staffAccountId ||
@@ -245,10 +226,10 @@ export function createVisitService(deps: VisitDependencies): VisitService {
 
   /** One tenant transaction per call. A refusal rolls it back, then commits its own audit row. */
   async function run<T>(
-    sessionId: string,
+    caller: AuthSession,
     operation: (actor: Actor, exec: Queryable, at: string) => Promise<T>,
   ): Promise<T> {
-    const session = await authenticated(sessionId);
+    const session = authenticated(caller);
     const at = deps.now();
     let actor: Actor | undefined;
     try {
@@ -392,8 +373,8 @@ export function createVisitService(deps: VisitDependencies): VisitService {
   }
 
   return {
-    async overview(sessionId) {
-      return run(sessionId, async (actor, exec) => {
+    async overview(session) {
+      return run(session, async (actor, exec) => {
         const tenantId = actor.session.tenantId;
         const people = await patients(exec, tenantId, null);
         const names = new Map(people.map((person) => [person.personId, person.name]));
@@ -414,13 +395,13 @@ export function createVisitService(deps: VisitDependencies): VisitService {
       });
     },
 
-    async open(sessionId, request) {
+    async open(session, request) {
       if (
         typeof request.personId !== 'string' ||
         !/^[a-z0-9][a-z0-9-]{0,63}$/.test(request.personId)
       )
         throw new VisitError('invalid-request', 'Choose a patient.');
-      return run(sessionId, async (actor, exec, at) => {
+      return run(session, async (actor, exec, at) => {
         mustSign(actor, 'visit-opened', request.personId);
         if ((await patients(exec, actor.session.tenantId, request.personId)).length !== 1)
           throw new VisitError('not-found', 'This patient is unavailable for this session.');
@@ -437,16 +418,16 @@ export function createVisitService(deps: VisitDependencies): VisitService {
       });
     },
 
-    async view(sessionId, request) {
-      return run(sessionId, async (actor, exec) => {
+    async view(session, request) {
+      return run(session, async (actor, exec) => {
         const visit = await requireVisit(exec, actor, request.visitId, false);
         return project(exec, actor, visit, await loadNotes(exec, visit));
       });
     },
 
-    async save(sessionId, request) {
+    async save(session, request) {
       if (!validSoap(request.soap)) throw new VisitError('invalid-request', 'Invalid note text.');
-      return run(sessionId, async (actor, exec, at) => {
+      return run(session, async (actor, exec, at) => {
         const action = 'visit-note-saved';
         if (validVisitId(request.visitId)) mustWrite(actor, action, request.visitId);
         return change(exec, actor, at, request.visitId, action, (lifecycle, visit, notes) => {
@@ -467,8 +448,8 @@ export function createVisitService(deps: VisitDependencies): VisitService {
       });
     },
 
-    async sign(sessionId, request) {
-      return run(sessionId, async (actor, exec, at) => {
+    async sign(session, request) {
+      return run(session, async (actor, exec, at) => {
         const action = 'visit-note-signed';
         if (validVisitId(request.visitId)) mustSign(actor, action, request.visitId);
         return change(exec, actor, at, request.visitId, action, (lifecycle, visit, notes) => {
@@ -479,14 +460,14 @@ export function createVisitService(deps: VisitDependencies): VisitService {
       });
     },
 
-    async addendum(sessionId, request) {
+    async addendum(session, request) {
       if (
         !validSoap(request.soap) ||
         typeof request.reason !== 'string' ||
         request.reason.length > 500
       )
         throw new VisitError('invalid-request', 'Invalid addendum.');
-      return run(sessionId, async (actor, exec, at) => {
+      return run(session, async (actor, exec, at) => {
         const action = 'visit-note-addendum-signed';
         if (validVisitId(request.visitId)) mustSign(actor, action, request.visitId);
         return change(exec, actor, at, request.visitId, action, (lifecycle, visit, notes) => {
