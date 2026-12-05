@@ -2,7 +2,11 @@ import { createServer, type Server } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 
-import { adminPaths } from './activation-console-synthetic-http.js';
+import {
+  adminConsolePath,
+  adminSnapshotPath,
+  adminTransitionPath,
+} from './activation-console-synthetic-http.js';
 import { createStaffHttp } from './http.js';
 import type { NativeStaffJourneyOptions, StaffJourneyService } from './staff-journey.js';
 import type { SyntheticMinioOptions } from '../../../adapters/minio/src/blob-store.js';
@@ -170,7 +174,13 @@ export function startLocalStaffApplication(
         : member
           ? options.memberIntake
           : handle;
-      if (!handleRequest || (admin && !adminPaths.includes(target))) {
+      if (
+        !handleRequest ||
+        (admin &&
+          target !== adminSnapshotPath &&
+          target !== adminTransitionPath &&
+          target !== adminConsolePath)
+      ) {
         outgoing.writeHead(404, { 'cache-control': 'no-store' });
         outgoing.end('Not found');
         return;

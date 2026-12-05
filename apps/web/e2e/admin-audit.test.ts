@@ -14,8 +14,10 @@ if (target === undefined || !/^http:\/\/127\.0\.0\.1:2\d{4}$/.test(target) || !c
   );
 }
 const consolePath = '/api/activation-admin/console';
-const auditPath = '/api/activation-admin/audit';
-const auditTrailPath = '/api/activation-admin/audit-trail';
+// The audit page is a shell page (feature mount `audit-log`). Its steps below need the V1-02
+// shell: the administrator's connection there is not built yet, so they are unproven until then.
+const auditPath = '/audit';
+const auditEntriesPath = '/api/audit-log/entries';
 
 function intakeRow(admin: Page) {
   return admin
@@ -80,10 +82,8 @@ test('capability off refuses filing, on again files, the audit page shows both, 
   expect(await file(staff)).toBe(200);
   await expect(staff.getByRole('status')).toContainText('filing confirmed');
 
-  // The audit page, reached by keyboard from the matrix page, lists both and who did them.
-  await admin.getByRole('link', { name: 'Audit', exact: true }).focus();
-  await admin.keyboard.press('Enter');
-  await expect(admin).toHaveURL(target + auditPath);
+  // The audit page lists both and who did them.
+  await admin.goto(target + auditPath);
   const entries = admin.getByRole('region', { name: 'Audit entries' }).getByRole('row');
   await expect(admin.getByRole('status').last()).toHaveText('Audit trail loaded.');
   await expect(
@@ -106,8 +106,8 @@ test('capability off refuses filing, on again files, the audit page shows both, 
   await admin.keyboard.press('Enter');
   await expect(admin.getByRole('status').last()).toHaveText('Audit trail loaded.');
 
-  // The ordinary staff session holds no administrator cookie: every admin address refuses it.
-  for (const path of [consolePath, auditPath, auditTrailPath])
-    expect((await staff.request.get(target + path)).status()).toBe(401);
+  // The ordinary staff session holds no administrator cookie, and is not the administrator.
+  expect((await staff.request.get(target + consolePath)).status()).toBe(401);
+  expect((await staff.request.get(target + auditEntriesPath)).status()).toBe(403);
   await adminContext.close();
 });

@@ -236,7 +236,14 @@ const checkout: Slot = null;
 const messages: Slot = null;
 
 // V1-08 ADMIN audit page (DL8). /api/audit is taken by the staff journey; use /api/audit-log.
-const auditLog: Slot = null;
+const auditLog: Slot = {
+  feature: 'audit-log',
+  label: 'Audit',
+  doors: ['administrator'],
+  prefix: '/api/audit-log',
+  page: 'audit',
+  handler: async (context) => (await import('./audit-log-http.js')).createAuditLogHandler(context),
+};
 
 const slots: readonly Slot[] = [schedule, visit, checkout, messages, auditLog];
 export const featureMounts: readonly FeatureMount[] = slots.filter((slot) => slot !== null);

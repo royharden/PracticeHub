@@ -38,7 +38,6 @@ export function createActivationAdminHandler(options: {
     adminCookie: enrollment.cookie,
     adminCsrf: enrollment.csrf,
     port: host.console,
-    auditTrail: (sessionId) => host.auditTrail(sessionId),
     consolePage: () =>
       readFile(resolve(options.webRoot, 'activation-admin.html'), 'utf8').catch(() => null),
   });

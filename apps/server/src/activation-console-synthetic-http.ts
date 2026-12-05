@@ -2,24 +2,11 @@ import { timingSafeEqual } from 'node:crypto';
 import type { ActivationConsoleTransitionRequestV1 } from '../../../modules/platform-core/src/activation-console-read-model.js';
 import { activationProofSelectionLimitsV1 } from '../../../modules/platform-core/src/activation-console-proof-selection.js';
 import type { createSyntheticActivationHost } from './activation-console-synthetic-host.js';
-import type { AuditTrailEntry } from './audit-trail.js';
 
 export const adminSnapshotPath = '/api/activation-admin/snapshot';
 export const adminTransitionPath = '/api/activation-admin/transition';
 /** The administrator's matrix page. Same cookie as the two data paths; it carries the CSRF value. */
 export const adminConsolePath = '/api/activation-admin/console';
-/** The administrator's audit page: the same built page, which shows the trail at this address. */
-export const adminAuditPath = '/api/activation-admin/audit';
-/** The audit rows behind that page. */
-export const adminAuditTrailPath = '/api/activation-admin/audit-trail';
-/** Every address in the administrator namespace. The listener refuses any other. */
-export const adminPaths: readonly string[] = [
-  adminSnapshotPath,
-  adminTransitionPath,
-  adminConsolePath,
-  adminAuditPath,
-  adminAuditTrailPath,
-];
 /** Placeholder in the built page that the handler replaces with the CSRF value. */
 export const adminCsrfPlaceholder = '<meta name="ph-activation-admin-csrf" content="" />';
 
@@ -32,8 +19,6 @@ interface AdminHttpOptions {
   readonly port: ReturnType<typeof createSyntheticActivationHost>['console'];
   /** Built matrix page (HTML text), or null when it is not built. Absent: the page path is 404. */
   readonly consolePage?: () => Promise<string | null>;
-  /** Audit rows for the administrator session. Absent: both audit paths are 404. */
-  readonly auditTrail?: (sessionId: string) => Promise<readonly AuditTrailEntry[]>;
 }
 
 function json(status: number, value: unknown) {
@@ -108,7 +93,6 @@ export function createSyntheticActivationHttp({
   adminCsrf,
   port,
   consolePage,
-  auditTrail,
 }: AdminHttpOptions) {
   const local = new URL(origin);
   if (
@@ -133,13 +117,9 @@ export function createSyntheticActivationHttp({
     )
       return json(403, { error: 'origin-refused' });
     const transition = url.pathname === adminTransitionPath;
-    const trail = auditTrail !== undefined && url.pathname === adminAuditTrailPath;
-    const page =
-      consolePage !== undefined &&
-      (url.pathname === adminConsolePath ||
-        (auditTrail !== undefined && url.pathname === adminAuditPath));
+    const page = consolePage !== undefined && url.pathname === adminConsolePath;
     if (
-      (!transition && !page && !trail && url.pathname !== adminSnapshotPath) ||
+      (!transition && !page && url.pathname !== adminSnapshotPath) ||
       request.url !== origin + url.pathname
     )
       return json(404, { error: 'unknown-route' });
@@ -193,13 +173,6 @@ export function createSyntheticActivationHttp({
         return json(result.status === 'refused' ? 403 : 200, result);
       } catch {
         return json(503, { error: 'transition-unconfirmed' });
-      }
-    }
-    if (trail) {
-      try {
-        return json(200, { entries: await auditTrail(sessionId) });
-      } catch {
-        return json(503, { error: 'audit-unavailable' });
       }
     }
     try {
