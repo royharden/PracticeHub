@@ -1,4 +1,5 @@
 import type { VisitOverview, VisitView } from '../../../server/src/visit-service.js';
+import type { PageShell } from '../home/page-contract.js';
 
 export type { VisitOverview, VisitView };
 export type VisitNote = VisitView['notes'][number];
@@ -9,46 +10,32 @@ export interface NoteText {
   readonly plan: string;
 }
 
-/** Talks to the visit routes with the staff session cookie and CSRF token the server issued. */
+/** The visit routes, called through the shell so its connection and CSRF header apply. */
 export class VisitApi {
-  private csrf = '';
+  public constructor(private readonly shell: Pick<PageShell, 'api'>) {}
 
-  /** Opens the server-selected staff session, then reads what this person may see. */
-  public async connect(): Promise<VisitOverview> {
-    const session = await this.send<{ csrf?: unknown }>('/session', 'POST');
-    if (typeof session.csrf !== 'string') throw new Error('The operation could not be confirmed.');
-    this.csrf = session.csrf;
-    return this.overview();
-  }
   public overview(): Promise<VisitOverview> {
-    return this.send('/visit', 'GET');
+    return this.send('');
   }
   public open(personId: string): Promise<VisitView> {
-    return this.send('/visit/open', 'POST', { personId });
+    return this.send('/open', { personId });
   }
   public view(visitId: string): Promise<VisitView> {
-    return this.send('/visit/view', 'POST', { visitId });
+    return this.send('/view', { visitId });
   }
   public save(visitId: string, text: NoteText): Promise<VisitView> {
-    return this.send('/visit/save', 'POST', { visitId, ...text });
+    return this.send('/save', { visitId, ...text });
   }
   public sign(visitId: string): Promise<VisitView> {
-    return this.send('/visit/sign', 'POST', { visitId });
+    return this.send('/sign', { visitId });
   }
   public addendum(visitId: string, reason: string, text: NoteText): Promise<VisitView> {
-    return this.send('/visit/addendum', 'POST', { visitId, reason, ...text });
+    return this.send('/addendum', { visitId, reason, ...text });
   }
 
-  private async send<T>(path: string, method: 'GET' | 'POST', body?: unknown): Promise<T> {
-    const response = await fetch(`/api${path}`, {
-      method,
-      credentials: 'same-origin',
-      redirect: 'error',
-      cache: 'no-store',
-      headers:
-        body === undefined ? {} : { 'content-type': 'application/json', 'x-staff-csrf': this.csrf },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+  /** A refusal's reason comes from the server and is shown to the person as it is. */
+  private async send<T>(path: string, body?: unknown): Promise<T> {
+    const response = await this.shell.api(`/api/visit${path}`, body);
     const value = (await response.json()) as T & { error?: { message?: unknown } };
     if (!response.ok)
       throw new Error(
