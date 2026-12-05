@@ -1,9 +1,12 @@
 import { appendAuditRecord } from '../../../modules/events/src/store.js';
 import type { AuthSession } from '../../../modules/identity/src/authn.js';
+import { createTenantTransactionRunner } from '../../../packages/platform/src/tenant-transaction.js';
 import {
-  createTenantTransactionRunner,
-  type TenantPool,
-} from '../../../packages/platform/src/tenant-transaction.js';
+  featureError,
+  featureJson,
+  type FeatureContext,
+  type FeatureHandler,
+} from './feature-mounts.js';
 import { createSimulatedSmsRail } from './messages-rail.js';
 import {
   createMessagesService,
@@ -15,32 +18,12 @@ import {
   type PatientTimeZone,
 } from './messages-service.js';
 
-/** The parts of the shell's `FeatureContext` and `FeatureConnection` this feature uses. */
-export interface MessagesContext {
-  readonly pool: TenantPool;
-  readonly now: () => string;
-}
-export interface MessagesConnection {
-  readonly session: AuthSession;
-}
-
 const statuses = { 'invalid-request': 400, 'not-found': 404, refused: 403 } as const;
 const texts = {
   'invalid-request': 'Check the submitted fields.',
   'not-found': 'This thread is unavailable for this session.',
   refused: 'The operation was refused by the workflow safeguards.',
 } as const;
-
-function json(value: unknown, status = 200): Response {
-  return new Response(JSON.stringify(value), {
-    status,
-    headers: {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-    },
-  });
-}
 
 function fields(value: Record<string, unknown>, names: readonly string[]): boolean {
   return Object.keys(value).sort().join('|') === [...names].sort().join('|');
@@ -105,25 +88,22 @@ async function route(
  * with no connection and a POST without its CSRF value. Messages are a staff workspace: a
  * member connection is refused here, as the staff journey refuses a non-staff session.
  */
-export function createMessagesHandler(context: MessagesContext) {
+export function createMessagesHandler(context: FeatureContext): FeatureHandler {
   const service = createMessagesService({
     transaction: createTenantTransactionRunner(context.pool).transaction,
     audit: appendAuditRecord,
     rail: createSimulatedSmsRail(),
     now: context.now,
   });
-  return async (request: Request, connection: MessagesConnection): Promise<Response> => {
+  return async (request, connection) => {
     try {
       if (connection.session.principal !== 'staff')
         throw new MessagesError('refused', 'Staff connection required');
-      return json(await route(service, request, connection.session));
+      return featureJson(await route(service, request, connection.session));
     } catch (error) {
       // Anything else is an unconfirmed outcome: the shell answers it as unavailable.
       if (!(error instanceof MessagesError)) throw error;
-      return json(
-        { error: { code: error.code, message: texts[error.code] } },
-        statuses[error.code],
-      );
+      return featureError(error.code, statuses[error.code], texts[error.code]);
     }
   };
 }
