@@ -1,5 +1,8 @@
 import { AxeBuilder } from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect as baseExpect, test, type Page } from '@playwright/test';
+
+// Each step is one or two requests; on a loaded host a write can take longer than 5 seconds.
+const expect = baseExpect.configure({ timeout: 30_000 });
 
 // Same rule as the staff journey: the runtime owner supplies the admitted URL; no server is opened.
 const target = process.env['PH_STAFF_JOURNEY_URL'];
@@ -14,8 +17,11 @@ const day = new Date(Date.UTC(2031, 0, 1) + Math.floor(Math.random() * 3000) * 8
 
 async function openSchedule(page: Page, door: string) {
   await page.goto(target as string);
-  await page.getByRole('button', { name: door, exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Connected as');
+  // An earlier door may still be connected; wait until this one is.
+  const button = page.getByRole('button', { name: door, exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('banner')).toContainText(door);
   await page.goto(`${target}/schedule`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedule');
   await page.getByLabel('Day', { exact: true }).fill(day);
@@ -33,15 +39,19 @@ test('schedule: book, refuse a double booking, move, cancel; the second practice
   await openSchedule(page, 'Front desk');
   await expect(page.getByText('No appointments this day.')).toBeVisible();
 
-  await page.getByLabel('Patient', { exact: true }).selectOption({ label: 'Alex Rivera' });
-  await page.getByLabel('Time', { exact: true }).selectOption('09:00');
+  await page
+    .getByRole('combobox', { name: 'Patient', exact: true })
+    .selectOption({ label: 'Alex Rivera' });
+  await page.getByRole('combobox', { name: 'Time', exact: true }).selectOption('09:00');
   await page.getByRole('button', { name: 'Book appointment', exact: true }).click();
   await expect(page.getByText('Booked Alex Rivera at 09:00.')).toBeVisible();
   await expect(slot(page, '09:00')).toContainText('Alex Rivera');
 
   // A second patient in the same slot is refused, and the page says why.
-  await page.getByLabel('Patient', { exact: true }).selectOption({ label: 'Casey Rivera' });
-  await page.getByLabel('Time', { exact: true }).selectOption('09:00');
+  await page
+    .getByRole('combobox', { name: 'Patient', exact: true })
+    .selectOption({ label: 'Casey Rivera' });
+  await page.getByRole('combobox', { name: 'Time', exact: true }).selectOption('09:00');
   await page.getByRole('button', { name: 'Book appointment', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText(
     'The provider already has an appointment at 09:00.',
@@ -49,7 +59,9 @@ test('schedule: book, refuse a double booking, move, cancel; the second practice
   await expect(slot(page, '09:00')).toContainText('Alex Rivera');
   await expect(slot(page, '09:00')).not.toContainText('Casey Rivera');
 
-  await page.getByLabel('New time for Alex Rivera', { exact: true }).selectOption('10:30');
+  await page
+    .getByRole('combobox', { name: 'New time for Alex Rivera', exact: true })
+    .selectOption('10:30');
   await page.getByRole('button', { name: 'Move Alex Rivera', exact: true }).click();
   await expect(page.getByText('Moved Alex Rivera to 10:30.')).toBeVisible();
   await expect(slot(page, '10:30')).toContainText('Alex Rivera');
