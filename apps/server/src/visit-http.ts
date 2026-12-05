@@ -15,6 +15,9 @@ import {
 /** Every visit route lives under this prefix; the feature-mount list names it. */
 export const visitPathPrefix = '/api/visit';
 
+/** Who may reach the visit routes; what each may do then comes from their role assignments. */
+export const visitRoles: readonly string[] = ['clinician', 'front-desk'];
+
 const statuses: Readonly<Record<VisitError['code'], number>> = {
   unauthorized: 401,
   'invalid-request': 400,
@@ -35,13 +38,19 @@ function soap(body: Record<string, unknown>): SoapBody | null {
 /**
  * Visit routes. The shell has already checked origin, the connection cookie and the CSRF
  * header, and passes the session row it reloaded; nothing here reads a session from the browser.
- * What the caller may do comes from their role assignments in the database, not the door used.
+ * A member or administrator connection is refused outright; what a staff caller may do comes
+ * from their role assignments in the database.
  */
 export function createVisitHttp(service: VisitService): FeatureHandler {
   return async (request, connection) => {
     const session = connection.session;
     const path = new URL(request.url).pathname;
     try {
+      // Visits name patients, so only the staff doors reach them. The refusal is audited.
+      if (!visitRoles.includes(connection.role)) {
+        await service.refuseRole(session, connection.role);
+        return denied('role-refused', 403, 'Visits are for clinical and front desk staff.');
+      }
       if (request.method === 'GET') {
         return path === visitPathPrefix
           ? json(await service.overview(session))
