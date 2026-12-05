@@ -147,6 +147,7 @@ The demo is built on the lower-level launcher `tools/scripts/local-staff.mjs`
 (`pnpm local:staff --config <target.json>`), which runs in the foreground, is closed by
 typing `stop`, and takes the switches `--member`, `--activation-admin`,
 `--journey-activation`, `--app-only`, `--new-session` and `--wrong-signer`.
+
 ## Status and limits
 
 - On November 30, 2026, an independent operator followed the then-current Windows quickstart from

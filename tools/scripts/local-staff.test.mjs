@@ -27,7 +27,9 @@ import {
   enrollActivationAdmin,
   enrollMember,
   memberSessionInsertSql,
+  newShellConnections,
   openNewSession,
+  readInstanceSettings,
   requireEmptyDatabase,
   requireSeedOnlyCapabilityEvents,
   seededCapabilityEventIds,
@@ -1044,4 +1046,54 @@ test('the source scan pattern still sees every way to read the admission seat', 
     assert.match(read, scan, read);
   for (const sql of ['(tenant_id, session_id, person_id)', "WHERE session_id = 'nsn-x'"])
     assert.doesNotMatch(sql, scan, sql);
+});
+
+test('home-page connections: one staff row each in its own tenant, saved for the next start', () => {
+  const connections = newShellConnections((kind) => `nsn-${kind}-journey-0123456789ab`);
+  assert.deepEqual(
+    connections.map((c) => [c.key, c.tenantId]),
+    [
+      ['clinician', 'northwind-synthetic'],
+      ['second-practice', 'riverbend-synthetic'],
+    ],
+  );
+  const sql = sessionRowsSql(
+    'northwind-synthetic',
+    { sessionId: 'nsn-staff-journey-0123456789ab', connections },
+    0,
+  );
+  assert.match(sql, /^BEGIN;[\s\S]*COMMIT;$/);
+  assert.match(
+    sql,
+    /'northwind-synthetic', 'nsn-clinician-journey-0123456789ab', 'np-dana-okafor'/,
+  );
+  assert.match(
+    sql,
+    /'riverbend-synthetic', 'nsn-second-practice-journey-0123456789ab', 'rb-sam-ortiz', 'staff', 'rsa-sam-ortiz',\s+'rde-sam-front-desk', 'aal2', 'active'/,
+  );
+  const forged = [{ ...connections[0], sessionId: "x'; DROP TABLE t; --" }];
+  assert.throws(
+    () =>
+      sessionRowsSql('northwind-synthetic', {
+        sessionId: 'nsn-staff-journey-0123456789ab',
+        connections: forged,
+      }),
+    /invalid synthetic connection session/,
+  );
+  const runtimeDir = mkdtempSync(join(tmpdir(), 'ph-connections-'));
+  try {
+    const target = {
+      runtimeDir,
+      instance: 'i',
+      project: 'ph-i',
+      ports: { web: 20012, signer: 20014 },
+    };
+    const saved = { sessionId: 'nsn-staff-journey-0123456789ab', wrongSigner: false };
+    saveInstanceSettings(target, { ...saved, connections });
+    assert.deepEqual(readInstanceSettings(target, false).connections, connections);
+    saveInstanceSettings(target, { ...saved, connections: forged });
+    assert.throws(() => readInstanceSettings(target, false), /do not belong to this target/);
+  } finally {
+    rmSync(runtimeDir, { recursive: true, force: true });
+  }
 });

@@ -15,6 +15,28 @@ const adminCookieFile = 'admin-cookie.json';
 // are both built from these, so what the server is told is what the database row says.
 const ordinaryStaff = { personId: 'np-morgan-lee', accountId: 'nsa-morgan-lee' };
 const activationAdmin = { personId: 'np-riley-chen', accountId: 'nsa-riley-chen' };
+// The extra home-page doors: seeded staff other than Morgan, each on a session of its own.
+// Their people, accounts and devices come from the shell personas seed.
+const shellConnections = [
+  {
+    key: 'clinician',
+    tenantId: 'northwind-synthetic',
+    personId: 'np-dana-okafor',
+    accountId: 'nsa-dana-okafor',
+    deviceId: 'nde-dana-clinic-workstation',
+  },
+  {
+    key: 'second-practice',
+    tenantId: 'riverbend-synthetic',
+    personId: 'rb-sam-ortiz',
+    accountId: 'rsa-sam-ortiz',
+    deviceId: 'rde-sam-front-desk',
+  },
+];
+const validConnection = (entry) =>
+  shellConnections.some((c) => c.key === entry?.key && c.tenantId === entry.tenantId) &&
+  typeof entry.sessionId === 'string' &&
+  new RegExp(`^nsn-${entry.key}-journey-[0-9a-f]{12}$`).test(entry.sessionId);
 const databaseOwner = ['-U', 'practicehub', '-d', 'practicehub'];
 const plainPsql = [
   '--no-psqlrc',
@@ -28,7 +50,7 @@ const plainPsql = [
 
 export function saveInstanceSettings(
   target,
-  { sessionId, wrongSigner, memberSessionId, adminSessionId },
+  { sessionId, wrongSigner, memberSessionId, adminSessionId, connections },
 ) {
   writeFileSync(
     join(target.runtimeDir, settingsFile),
@@ -44,6 +66,8 @@ export function saveInstanceSettings(
         ...(memberSessionId === undefined ? {} : { memberSessionId }),
         // Present only for an --activation-admin setup, which skipped the journey activation.
         ...(adminSessionId === undefined ? {} : { adminSessionId }),
+        // Present only when the shell personas were seeded at the fresh setup.
+        ...(connections === undefined ? {} : { connections }),
       },
       null,
       1,
@@ -69,7 +93,10 @@ export function readInstanceSettings(target, wrongSigner) {
       (typeof saved.memberSessionId !== 'string' ||
         !memberSessionPattern.test(saved.memberSessionId))) ||
     (saved.adminSessionId !== undefined &&
-      (typeof saved.adminSessionId !== 'string' || !adminSessionPattern.test(saved.adminSessionId)))
+      (typeof saved.adminSessionId !== 'string' ||
+        !adminSessionPattern.test(saved.adminSessionId))) ||
+    (saved.connections !== undefined &&
+      (!Array.isArray(saved.connections) || !saved.connections.every(validConnection)))
   )
     throw new Error('saved instance settings do not belong to this target');
   if (saved.wrongSigner !== wrongSigner)
@@ -136,11 +163,12 @@ export async function openNewSession({
   sessionId,
   memberSessionId,
   adminSessionId,
+  connections,
 }) {
   const written = await run(
     target.tools.compose,
     [...compose, 'exec', '-T', 'app-postgres', 'psql', ...databaseOwner, ...plainPsql],
-    sessionRowsSql(tenantId, { sessionId, memberSessionId, adminSessionId }),
+    sessionRowsSql(tenantId, { sessionId, memberSessionId, adminSessionId, connections }),
   );
   if (written.status !== 0) throw new Error('new session insert failed; nothing was saved');
   // A member or administrator session that was not renewed stays saved: its row is still in
@@ -151,21 +179,47 @@ export async function openNewSession({
     wrongSigner,
     memberSessionId: memberSessionId ?? saved.memberSessionId,
     adminSessionId: adminSessionId ?? saved.adminSessionId,
+    connections: connections ?? saved.connections,
   });
   return sessionId;
 }
 
 /** Every session row of one launch as one psql input. One row is the plain statement; more
  * than one go in a single transaction, so afterwards all of them exist or none does. */
-export function sessionRowsSql(tenantId, { sessionId, memberSessionId, adminSessionId }, now) {
+export function sessionRowsSql(
+  tenantId,
+  { sessionId, memberSessionId, adminSessionId, connections = [] },
+  now,
+) {
   const rows = [
     sessionInsertSql(tenantId, sessionId, now),
     ...(memberSessionId === undefined
       ? []
       : [memberSessionInsertSql(tenantId, memberSessionId, now)]),
     ...(adminSessionId === undefined ? [] : [adminSessionInsertSql(tenantId, adminSessionId, now)]),
+    ...connections.map((connection) => connectionSessionInsertSql(connection, now)),
   ];
   return rows.length === 1 ? rows[0] : `BEGIN;\n${rows.join('\n')}\nCOMMIT;`;
+}
+
+/** New `connections` entries for one launch, as the server configuration takes them:
+ * `{ key, tenantId, sessionId }`. `newId(kind)` is the launcher's session id maker. */
+export function newShellConnections(newId) {
+  return shellConnections.map(({ key, tenantId }) => ({ key, tenantId, sessionId: newId(key) }));
+}
+
+/** One extra staff session row: the same shape as the ordinary staff row, for the seeded person
+ * behind that connection, in that connection's own tenant. */
+export function connectionSessionInsertSql(connection, now = Date.now()) {
+  if (!validConnection(connection)) throw new Error('invalid synthetic connection session');
+  const who = shellConnections.find((c) => c.key === connection.key);
+  const startedAt = new Date(Math.floor(now / 1000) * 1000).toISOString();
+  return `INSERT INTO identity.auth_session
+       (tenant_id, session_id, person_id, principal, staff_account_id, device_id,
+        assurance, status, created_at, last_activity_at, step_up_at, revoked_reason, synthetic)
+     VALUES ('${who.tenantId}', '${connection.sessionId}', '${who.personId}', 'staff', '${who.accountId}',
+             '${who.deviceId}', 'aal2', 'active', '${startedAt}', '${startedAt}',
+             NULL, NULL, true);`;
 }
 
 /** The synthetic member portal session (`--member`): the seeded member np-alex-rivera on the

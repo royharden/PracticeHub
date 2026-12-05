@@ -16,7 +16,9 @@ import {
   checkActivationProofs,
   enrollActivationAdmin,
   enrollMember,
+  newShellConnections,
   openNewSession,
+  readInstanceSettings,
   requireEmptyDatabase,
   requireSeedOnlyCapabilityEvents,
   seededCapabilityEventIds,
@@ -626,6 +628,8 @@ let seedPaths, psqlArguments, runMigrationsAsync, migrations, seeds, activation;
 let sessionId;
 let memberSessionId;
 let adminSessionId;
+// The clinician and second-practice doors of the home page; undefined without their seed.
+let connections;
 const newId = (kind) => `nsn-${kind}-journey-${randomBytes(6).toString('hex')}`;
 // The fixed synthetic proof catalog, read before any effect.
 let adminProofs;
@@ -643,7 +647,9 @@ if (appOnly) {
     const resume = { target, tenantId, wrongSigner: withSigner, compose, run };
     sessionId = await resumeInstance(resume);
     requireSetupKind(target, withSigner, withAdmin);
+    connections = readInstanceSettings(target, withSigner).connections;
     if (newSession) {
+      if (connections) connections = newShellConnections(newId);
       if (withMember) memberSessionId = newId('member');
       if (withAdmin) adminSessionId = newId('admin');
       sessionId = await openNewSession({
@@ -651,6 +657,7 @@ if (appOnly) {
         sessionId: newId('staff'),
         memberSessionId,
         adminSessionId,
+        connections,
       });
     } else {
       if (withMember) memberSessionId = await resumeMemberSession(resume);
@@ -706,6 +713,9 @@ if (appOnly) {
   sessionId = newId('staff');
   if (withMember) memberSessionId = newId('member');
   if (withAdmin) adminSessionId = newId('admin');
+  // Their people exist only once the shell personas seed is in the seed list.
+  if (seedPaths.some((path) => path.endsWith('-shell-personas-seed.sql')))
+    connections = newShellConnections(newId);
 }
 const webRoot = join(root, 'apps/web/dist');
 const serverEntry = join(root, 'apps/server/dist/staff-main.js');
@@ -841,13 +851,14 @@ if (!appOnly) {
     'bucket setup',
   );
 
-  const sessions = { sessionId, memberSessionId, adminSessionId };
+  const sessions = { sessionId, memberSessionId, adminSessionId, connections };
   required(await psql(sessionRowsSql(tenantId, sessions), psqlArguments), 'synthetic sessions');
   saveInstanceSettings(target, { ...sessions, wrongSigner: withSigner });
 }
 
-// Only the web app gets the member and administrator blocks; the wrong-signer app verifies
+// Only the web app gets the connections and the member and administrator blocks; the wrong-signer app verifies
 // someone else. A file left by a killed earlier launch is cleared when its switch is off.
+if (connections) config.connections = connections;
 if (!withAdmin) rmSync(join(target.runtimeDir, 'admin-cookie.json'), { force: true });
 else {
   const enrolled = enrollActivationAdmin(
