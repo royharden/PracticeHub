@@ -1,0 +1,29 @@
+.checkout label {
+  display: block;
+  margin: 0.5rem 0;
+}
+.checkout fieldset {
+  margin: 1rem 0;
+}
+.checkout-notice {
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid #1d4f91;
+  background: #eef3fa;
+}
+.checkout-error {
+  border-left-color: #9b1c1c;
+  background: #fdf0f0;
+}
+.checkout table {
+  border-collapse: collapse;
+  margin: 0.75rem 0;
+}
+.checkout caption {
+  text-align: left;
+  font-weight: 600;
+}
+.checkout th,
+.checkout td {
+  padding: 0.25rem 1rem 0.25rem 0;
+  text-align: left;
+}

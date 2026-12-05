@@ -1,0 +1,304 @@
+import { describe, expect, it } from 'vitest';
+
+import { InMemoryPaidServiceAttemptStore } from '../../../modules/catalog-cash/src/attempt-store.js';
+import type { CatalogOfferSnapshot } from '../../../modules/catalog-cash/src/catalog.js';
+import {
+  InMemoryPaidServiceOrderStore,
+  type PaidServiceOrderPort,
+} from '../../../modules/catalog-cash/src/order-store.js';
+import type { LedgerPostInput } from '../../../modules/payments-ledger/src/ledger.js';
+import type { PaymentRailPort } from '../../../modules/payments-ledger/src/payment-rail.js';
+import { createSimulatedCardRail } from './checkout-http.js';
+import {
+  cartTotal,
+  composeCheckoutLoop,
+  receiptFrom,
+  serviceName,
+  type CheckoutLoopPorts,
+} from './checkout-service.js';
+import { minorUnits, paymentJournalFromRows, withinCallerTransaction } from './checkout-store.js';
+
+const tenantId = 'northwind-synthetic';
+const offer: CatalogOfferSnapshot = {
+  tenantId,
+  catalogVersionRef: 'price-list-v1',
+  offerVersionRef: 'offer-office-visit-v1',
+  opaqueProcessorSkuRef: 'sku-opaque-office-visit',
+  amountMinor: 12500,
+  currency: 'USD',
+  expiresAt: '2030-01-01T00:00:00Z',
+  componentLines: [
+    {
+      componentRef: 'component-office-visit',
+      quantity: 1,
+      ownerRole: 'clinician',
+      entitlementKind: 'single-service',
+      fulfillmentKind: 'service',
+    },
+  ],
+  cancellationPolicyRef: 'policy-cancel-v1',
+  refundPolicyRef: 'policy-refund-v1',
+  synthetic: true,
+};
+
+const landed = (effectRef: string) =>
+  Promise.resolve({
+    effectRef,
+    outcome: 'landed' as const,
+    receiptRef: `${effectRef}-receipt`,
+    observedAt: '2026-12-05T10:00:00Z',
+  });
+const rail: PaymentRailPort = {
+  createPaymentIntent: () => landed('effect-pay'),
+  refund: () => landed('effect-refund'),
+  reconcileEffect: () => landed('effect-pay'),
+};
+
+/** PostgreSQL jsonb does not keep key order; neither does this copy. */
+function reordered<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(reordered) as T;
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .sort(([left], [right]) => right.localeCompare(left))
+      .map(([key, entry]) => [key, reordered(entry)]),
+  ) as T;
+}
+
+/** The columns insertJournal writes, read back the way loadPaymentJournal reads them. */
+function stored(journal: LedgerPostInput): LedgerPostInput {
+  return paymentJournalFromRows(
+    {
+      tenant_id: journal.tenantId,
+      journal_id: journal.journalId,
+      correlation_id: journal.correlationId,
+      idempotency_key: journal.idempotencyKey,
+      processor_effect_ref: journal.processorEffectRef,
+      external_receipt_ref: journal.externalReceiptRef,
+    },
+    journal.lines.map((line) => ({
+      account_ref: line.accountRef,
+      side: line.side,
+      amount_minor: String(line.amountMinor),
+      currency: line.currency,
+      source_ref: line.sourceRef,
+    })),
+  );
+}
+
+const ids = {
+  orderId: 'checkout-a-01',
+  paymentJournalId: 'checkout-a-01-payment',
+  paymentEventId: 'event-pay',
+  refundJournalId: 'checkout-a-01-refund',
+  refundEventId: 'event-refund',
+  workItemId: 'checkout-a-01-recon',
+};
+
+describe('checkout over the paid-service loop', () => {
+  it('refunds a payment through a fresh loop, as after a restart', async () => {
+    const database = new InMemoryPaidServiceOrderStore();
+    const orders: PaidServiceOrderPort = {
+      load: async (tenant, key) => reordered(await database.load(tenant, key)),
+      save: (record) => database.save(record),
+    };
+    const journals = new Map<string, LedgerPostInput>();
+    const ports: CheckoutLoopPorts = {
+      orders,
+      attempts: new InMemoryPaidServiceAttemptStore(),
+      workItems: { open: (input) => Promise.resolve({ workItemId: input.workItemId }) },
+      events: { publish: () => Promise.resolve() },
+      loadPaymentJournal: (_tenant, journalId) => Promise.resolve(journals.get(journalId)),
+    };
+
+    const before = composeCheckoutLoop([offer], rail, ports);
+    const paid = await before.loop.purchase({
+      tenantId,
+      buyerRef: 'patient-1',
+      memberRef: 'patient-1',
+      offerRef: offer.offerVersionRef,
+      processorAccountRef: 'processor-synthetic',
+      capabilityAllowed: true,
+      identityEligibility: 'eligible',
+      correlationId: 'checkout-a',
+      idempotencyKey: ids.orderId,
+      occurredAt: '2026-12-05T10:00:00Z',
+      responseDueAt: '2026-12-05T11:00:00Z',
+      ownerRef: 'staff-1',
+      ids,
+    });
+    expect(paid.state).toBe('reconciled');
+    const payment = before.ledger.journal(tenantId, ids.paymentJournalId);
+    if (!payment) throw new Error('payment journal missing');
+    journals.set(ids.paymentJournalId, stored(payment));
+
+    const after = composeCheckoutLoop([], rail, ports);
+    const refunded = await after.loop.refund({
+      purchaseKey: ids.orderId,
+      tenantId,
+      occurredAt: '2026-12-05T10:05:00Z',
+      correlationId: 'checkout-a',
+      idempotencyKey: 'checkout-a-01-refund',
+      processorAccountRef: 'processor-synthetic',
+      capabilityAllowed: true,
+      responseDueAt: '2026-12-05T11:05:00Z',
+      ownerRef: 'staff-1',
+      decision: {
+        reasonCode: 'front-desk-refund',
+        evidenceRef: 'checkout-a',
+        approverRef: 'staff-1',
+        recipientRef: 'patient-1',
+      },
+      ids,
+    });
+    expect(refunded.state).toBe('refunded');
+    const cash = after.ledger.accountBalances(tenantId).find((row) => row.accountRef === 'cash');
+    expect(cash).toMatchObject({ debitMinor: 12500, creditMinor: 12500 });
+  });
+
+  it('refuses a refund when the stored ledger entry no longer matches the payment', async () => {
+    const database = new InMemoryPaidServiceOrderStore();
+    const journals = new Map<string, LedgerPostInput>();
+    const ports: CheckoutLoopPorts = {
+      orders: database,
+      attempts: new InMemoryPaidServiceAttemptStore(),
+      workItems: { open: (input) => Promise.resolve({ workItemId: input.workItemId }) },
+      events: { publish: () => Promise.resolve() },
+      loadPaymentJournal: (_tenant, journalId) => Promise.resolve(journals.get(journalId)),
+    };
+    const before = composeCheckoutLoop([offer], rail, ports);
+    await before.loop.purchase({
+      tenantId,
+      buyerRef: 'patient-1',
+      memberRef: 'patient-1',
+      offerRef: offer.offerVersionRef,
+      processorAccountRef: 'processor-synthetic',
+      capabilityAllowed: true,
+      identityEligibility: 'eligible',
+      correlationId: 'checkout-a',
+      idempotencyKey: ids.orderId,
+      occurredAt: '2026-12-05T10:00:00Z',
+      responseDueAt: '2026-12-05T11:00:00Z',
+      ownerRef: 'staff-1',
+      ids,
+    });
+    const payment = before.ledger.journal(tenantId, ids.paymentJournalId);
+    if (!payment) throw new Error('payment journal missing');
+    journals.set(ids.paymentJournalId, {
+      ...stored(payment),
+      lines: payment.lines.map((line) => ({ ...line, amountMinor: 1 })),
+    });
+    await expect(
+      composeCheckoutLoop([], rail, ports).loop.refund({
+        purchaseKey: ids.orderId,
+        tenantId,
+        occurredAt: '2026-12-05T10:05:00Z',
+        correlationId: 'checkout-a',
+        idempotencyKey: 'checkout-a-01-refund',
+        processorAccountRef: 'processor-synthetic',
+        capabilityAllowed: true,
+        responseDueAt: '2026-12-05T11:05:00Z',
+        ownerRef: 'staff-1',
+        decision: {
+          reasonCode: 'front-desk-refund',
+          evidenceRef: 'checkout-a',
+          approverRef: 'staff-1',
+          recipientRef: 'patient-1',
+        },
+        ids,
+      }),
+    ).rejects.toThrow('REFUND_AUTHORITY_NOT_REHYDRATED');
+  });
+});
+
+describe('simulated card rail', () => {
+  it('declines only the declining card, and leaves the next payment alone', async () => {
+    const cards = createSimulatedCardRail();
+    const payment = (idempotencyKey: string) => ({
+      tenantId,
+      processorAccountRef: 'processor-synthetic',
+      money: { amountMinor: 12500, currency: 'USD' },
+      idempotencyKey,
+      synthetic: true,
+    });
+    const declined = await cards('sim-card-decline').createPaymentIntent(payment('pay-1'));
+    expect(declined.outcome).toBe('not_landed');
+    expect(declined.receiptRef).toBeUndefined();
+    const approved = await cards('sim-card-approve').createPaymentIntent(payment('pay-2'));
+    expect(approved.outcome).toBe('landed');
+    // The same request, retried with a card that approves, is not held to the earlier decline.
+    expect((await cards('sim-card-approve').createPaymentIntent(payment('pay-1'))).outcome).toBe(
+      'landed',
+    );
+  });
+});
+
+describe('checkout money and receipts', () => {
+  const line = (amountMinor: number, currency = 'USD') => ({
+    offerRef: 'offer-a-v1',
+    name: 'A',
+    amountMinor,
+    currency,
+  });
+
+  it('totals one currency and refuses a mixed or overflowing cart', () => {
+    expect(cartTotal([line(12500), line(4500)])).toBe(17000);
+    expect(() => cartTotal([line(100), line(100, 'EUR')])).toThrow('one currency');
+    expect(() => cartTotal([line(Number.MAX_SAFE_INTEGER), line(1)])).toThrow('out of range');
+    expect(() => cartTotal([])).toThrow('one currency');
+  });
+
+  it('reads database amounts exactly or not at all', () => {
+    expect(minorUnits('12500')).toBe(12500);
+    expect(minorUnits('-4500')).toBe(-4500);
+    expect(() => minorUnits('9007199254740993')).toThrow();
+    expect(() => minorUnits(12.5)).toThrow();
+  });
+
+  it('shows a checkout as paid or refunded only when every line agrees', () => {
+    const row = (orderId: string, state: 'reconciled' | 'refunded') => ({
+      orderId,
+      patientRef: 'patient-1',
+      occurredAt: '2026-12-05T10:00:00Z',
+      order: {
+        tenantId,
+        orderId,
+        buyerRef: 'patient-1',
+        memberRef: 'patient-1',
+        offer,
+        state,
+        entitlementEvents: [],
+        fulfillment: [],
+      },
+    });
+    expect(
+      receiptFrom('checkout-a', [
+        row('checkout-a-01', 'refunded'),
+        row('checkout-a-02', 'refunded'),
+      ]),
+    ).toMatchObject({
+      status: 'refunded',
+      totalMinor: 25000,
+      lines: [{ name: 'Office visit' }, {}],
+    });
+    expect(() =>
+      receiptFrom('checkout-a', [
+        row('checkout-a-01', 'reconciled'),
+        row('checkout-a-02', 'refunded'),
+      ]),
+    ).toThrow('reconciliation');
+    expect(serviceName('offer-flu-vaccine-v2')).toBe('Flu vaccine');
+  });
+
+  it('keeps the module stores inside the caller transaction', async () => {
+    const seen: string[] = [];
+    const exec = withinCallerTransaction({
+      query: (text) => {
+        seen.push(text);
+        return Promise.resolve({ rows: [] });
+      },
+    });
+    for (const text of ['BEGIN', 'SELECT 1', 'COMMIT', 'ROLLBACK']) await exec.query(text);
+    expect(seen).toEqual(['SELECT 1']);
+  });
+});
