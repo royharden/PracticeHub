@@ -43,6 +43,9 @@ const withMember = options.includes('--member');
 // A separate kind of launch from the staff journey: enroll the synthetic activation administrator
 // and skip the journey capability activation, so the console has a transition left to approve.
 const withAdmin = options.includes('--activation-admin');
+// With --activation-admin: apply the journey capability activation anyway, so one launch serves
+// the staff journey, the member page and the administrator console (the v1 demo).
+const journeyActivation = options.includes('--journey-activation');
 // Accepted for this round only: the claim-owner check is now the only mode (WP-GATE).
 const pilot = options.includes('--pilot');
 let target;
@@ -420,6 +423,7 @@ try {
           '--new-session',
           '--member',
           '--activation-admin',
+          '--journey-activation',
           '--pilot',
         ].includes(o),
     )
@@ -815,7 +819,7 @@ if (!appOnly) {
 
   // On every run: re-seeding resets these grants, and this file restores them. An
   // activation-admin launch leaves them scaffolded for the console to transition.
-  if (withAdmin)
+  if (withAdmin && !journeyActivation)
     console.log(
       'Skipping the journey capability activation (--activation-admin): documents.intake stays scaffolded, so the staff journey would refuse at filing on this database.',
     );
