@@ -117,6 +117,17 @@ describe('shell connections', () => {
     const app = shell(['nsn-front']);
     expect((await app.handle(connectRequest('second-practice'))).status).toBe(401);
     expect((await app.handle(connectRequest('nobody'))).status).toBe(400);
+    // A session row that belongs to someone other than the enrolled person is not that person.
+    const other = createShell({
+      origin,
+      pool: pool(['nsn-front']),
+      now: () => now,
+      connections: connections
+        .slice(0, 1)
+        .map((entry) => ({ ...entry, role: 'administrator', personId: 'np-riley-chen' })),
+      mounts: [],
+    });
+    expect((await other.handle(connectRequest('front-desk'))).status).toBe(401);
     expect((await app.handle(connectRequest('front-desk', {}))).status).toBe(403);
     const state = (await (
       await app.handle(new Request(origin + '/api/shell'))

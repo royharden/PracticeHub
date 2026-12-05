@@ -23,6 +23,8 @@ export interface ShellConnection {
   readonly tenantId: string;
   /** The `identity.auth_session` row the launcher wrote for this person. */
   readonly sessionId: string;
+  /** When given, the session row must belong to this person or the connection is refused. */
+  readonly personId?: string;
   /** Pages that existed before the feature-mount list. */
   readonly pages: readonly ShellPage[];
   /** Cookies of those earlier pages, set together with the shell's own on connecting. */
@@ -126,6 +128,7 @@ export function createShell(options: ShellOptions): Shell {
     const session = await loadSession(entry.sessionId);
     const principal = entry.role === 'member' ? 'portal' : 'staff';
     if (!session || session.principal !== principal || session.synthetic !== true) return null;
+    if (entry.personId !== undefined && session.personId !== entry.personId) return null;
     return { connection: { role: entry.role, session }, csrf: secrets.get(entry)?.csrf ?? '' };
   }
 

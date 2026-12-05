@@ -271,6 +271,7 @@ export function shellConnections(config: StaffMainConfig): ShellConnection[] {
             role: 'administrator' as const,
             tenantId: config.tenantId,
             sessionId: config.activationAdmin.admin.sessionId,
+            personId: config.activationAdmin.admin.personId,
             pages: [{ label: 'Module activation', href: '/api/activation-admin/console' }],
             cookies: [
               `ph_activation_admin=${config.activationAdmin.cookie}; ${strict}; Path=/api/activation-admin`,
