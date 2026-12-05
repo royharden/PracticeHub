@@ -1,5 +1,16 @@
 import type { SoapBody } from '../../../modules/encounters/src/clinical-contracts.double.js';
-import { VisitError, type VisitService } from './visit-service.js';
+import {
+  featureError as denied,
+  featureJson as json,
+  type FeatureContext,
+  type FeatureHandler,
+} from './feature-mounts.js';
+import {
+  VisitError,
+  createNativeVisitDependencies,
+  createVisitService,
+  type VisitService,
+} from './visit-service.js';
 
 /** Every visit route lives under this prefix; the feature-mount list names it. */
 export const visitPathPrefix = '/api/visit';
@@ -10,21 +21,6 @@ const statuses: Readonly<Record<VisitError['code'], number>> = {
   'not-found': 404,
   refused: 403,
 };
-
-function json(value: unknown, status = 200): Response {
-  return new Response(JSON.stringify(value), {
-    status,
-    headers: {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-    },
-  });
-}
-
-function denied(code: string, status: number, message: string): Response {
-  return json({ error: { code, message } }, status);
-}
 
 function soap(body: Record<string, unknown>): SoapBody | null {
   const { subjective, objective, assessment, plan } = body;
@@ -37,18 +33,18 @@ function soap(body: Record<string, unknown>): SoapBody | null {
 }
 
 /**
- * Visit routes. The host has already checked origin, the session cookie and the CSRF header,
- * and passes the server-selected session; nothing here reads a session from the browser.
+ * Visit routes. The shell has already checked origin, the connection cookie and the CSRF
+ * header, and passes the session row it reloaded; nothing here reads a session from the browser.
+ * What the caller may do comes from their role assignments in the database, not the door used.
  */
-export function createVisitHttp(
-  service: VisitService,
-): (request: Request, sessionId: string) => Promise<Response> {
-  return async (request, sessionId) => {
+export function createVisitHttp(service: VisitService): FeatureHandler {
+  return async (request, connection) => {
+    const session = connection.session;
     const path = new URL(request.url).pathname;
     try {
       if (request.method === 'GET') {
         return path === visitPathPrefix
-          ? json(await service.overview(sessionId))
+          ? json(await service.overview(session))
           : denied('not-found', 404, 'Route unavailable.');
       }
       if (request.method !== 'POST') return denied('method-refused', 405, 'Method unavailable.');
@@ -68,21 +64,21 @@ export function createVisitHttp(
       switch (path.slice(visitPathPrefix.length)) {
         case '/open':
           return json(
-            await service.open(sessionId, {
+            await service.open(session, {
               personId: typeof fields['personId'] === 'string' ? fields['personId'] : '',
             }),
           );
         case '/view':
-          return json(await service.view(sessionId, { visitId }));
+          return json(await service.view(session, { visitId }));
         case '/save':
           if (!text) break;
-          return json(await service.save(sessionId, { visitId, soap: text }));
+          return json(await service.save(session, { visitId, soap: text }));
         case '/sign':
-          return json(await service.sign(sessionId, { visitId }));
+          return json(await service.sign(session, { visitId }));
         case '/addendum':
           if (!text || typeof fields['reason'] !== 'string') break;
           return json(
-            await service.addendum(sessionId, { visitId, reason: fields['reason'], soap: text }),
+            await service.addendum(session, { visitId, reason: fields['reason'], soap: text }),
           );
         default:
           return denied('not-found', 404, 'Route unavailable.');
@@ -99,4 +95,11 @@ export function createVisitHttp(
       );
     }
   };
+}
+
+/** The feature-mount entry point. */
+export function createVisitHandler(context: FeatureContext): FeatureHandler {
+  return createVisitHttp(
+    createVisitService(createNativeVisitDependencies({ pool: context.pool, now: context.now })),
+  );
 }

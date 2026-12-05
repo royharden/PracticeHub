@@ -214,7 +214,14 @@ type Slot = FeatureMount | null;
 const schedule: Slot = null;
 
 // V1-04 VISIT (DL4). Suggested prefix /api/visit.
-const visit: Slot = null;
+const visit: Slot = {
+  feature: 'visit',
+  label: 'Visit notes',
+  doors: ['clinician', 'front-desk'],
+  prefix: '/api/visit',
+  page: 'visit',
+  handler: async (context) => (await import('./visit-http.js')).createVisitHandler(context),
+};
 
 // V1-05 CHECKOUT (DL5). Suggested prefix /api/checkout.
 const checkout: Slot = null;
