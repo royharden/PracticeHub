@@ -270,6 +270,7 @@ function fixture() {
     '020-synthgen-corpus',
     '021-threads',
     '030-comms-v2',
+    '037-schedule-reminder',
     '022-paid-service-loop',
     '036-checkout-price-list',
     '024-ai-gateway',

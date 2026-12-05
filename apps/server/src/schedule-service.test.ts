@@ -7,8 +7,10 @@ import {
   dayInterval,
   dayTimes,
   slotInterval,
+  type ScheduleNotifier,
 } from './schedule-service.js';
 import { createScheduleHttp } from './schedule-http.js';
+import { createMessageNotifier } from './schedule-notifier.js';
 
 const actor = { tenantId: 'northwind-synthetic', actorRef: 'np-morgan-lee' };
 
@@ -58,11 +60,12 @@ function database(rows: (sql: string) => Array<Record<string, unknown>>) {
   return { exec, statements };
 }
 
-function service(exec: Queryable, allowed = true) {
+function service(exec: Queryable, allowed = true, notifier?: ScheduleNotifier) {
   return createScheduleService({
     transaction: (_tenantId, operation) => operation(exec),
     capability: { evaluate: () => Promise.resolve({ allowed }) },
     now: () => '2026-12-05T12:00:00Z',
+    ...(notifier === undefined ? {} : { notifier }),
   });
 }
 
@@ -141,5 +144,80 @@ describe('schedule door', () => {
     expect(response.status).toBe(403);
     expect(db.statements.some((sql) => sql.includes('audit_event'))).toBe(true);
     expect(db.statements.some((sql) => sql.includes('identity.person'))).toBe(false);
+  });
+});
+
+describe('appointment messages', () => {
+  it('sends the reminder after a booking and carries a refusal back without undoing it', async () => {
+    const sent: unknown[] = [];
+    const refusing: ScheduleNotifier = {
+      notify: (_actor, notification) => {
+        sent.push(notification);
+        return Promise.resolve({ sent: false, reason: 'quiet-hours' });
+      },
+    };
+    const outcome = await service(database(seeded).exec, true, refusing).book(actor, booking);
+    expect(outcome).toMatchObject({
+      outcome: 'booked',
+      notice: { sent: false, reason: 'quiet-hours' },
+    });
+    expect(sent).toEqual([
+      {
+        kind: 'reminder',
+        patientId: 'np-alex-rivera',
+        requestId: expect.stringMatching(/^reminder-appt-[0-9a-f]{24}$/),
+      },
+    ]);
+  });
+
+  it('sends nothing for a refused booking', async () => {
+    const db = database((sql) =>
+      sql.includes('FROM sched.resource_reservation')
+        ? [{ subject_kind: 'provider' }]
+        : seeded(sql),
+    );
+    let called = false;
+    const notifier: ScheduleNotifier = {
+      notify: () => {
+        called = true;
+        return Promise.resolve({ sent: true, reason: null });
+      },
+    };
+    const outcome = await service(db.exec, true, notifier).book(actor, booking);
+    expect(outcome.outcome).toBe('refused');
+    expect(called).toBe(false);
+  });
+
+  it("sends on the patient's treatment thread, and says so when there is none", async () => {
+    const requests: unknown[] = [];
+    const notifier = (rows: Array<Record<string, unknown>>) =>
+      createMessageNotifier({
+        transaction: (_tenantId, operation) => operation(database(() => rows).exec),
+        messages: {
+          send: (_caller, request) => {
+            requests.push(request);
+            return Promise.resolve({ outcome: 'refused', reason: 'consent-not-granted' });
+          },
+        },
+      });
+    const notification = {
+      kind: 'cancelled' as const,
+      patientId: 'np-alex-rivera',
+      requestId: 'cancelled-appt-1',
+    };
+    expect(await notifier([]).notify(actor, notification)).toEqual({
+      sent: false,
+      reason: 'no-sms-thread',
+    });
+    expect(
+      await notifier([{ thread_id: 'thread-alex-rivera-001' }]).notify(actor, notification),
+    ).toEqual({ sent: false, reason: 'consent-not-granted' });
+    expect(requests).toEqual([
+      {
+        threadId: 'thread-alex-rivera-001',
+        requestId: 'cancelled-appt-1',
+        templateId: 'appointment-cancelled',
+      },
+    ]);
   });
 });
