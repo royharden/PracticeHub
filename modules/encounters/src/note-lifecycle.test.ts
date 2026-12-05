@@ -89,6 +89,21 @@ describe('EncounterNoteService', () => {
     });
   });
 
+  it('saves new text on a draft and refuses an edit once the note is signed', () => {
+    const svc = new EncounterNoteService();
+    svc.openDraft(scope('note-1'), soap, 'author-1');
+    expect(svc.reviseDraft('note-1', { ...soap, plan: 'rest' }).soap.plan).toBe('rest');
+    svc.approveForTransmission('note-1', 'reviewer-1');
+    const signed = svc.attest('note-1', scope('note-1'), 'clinician-assigned', evidence);
+    // A fresh service stands in for the next request, which reloads the note from storage.
+    const later = new EncounterNoteService();
+    later.restore(signed);
+    expect(() => later.reviseDraft('note-1', { ...soap, plan: 'changed' })).toThrow(
+      /only a draft can be edited/,
+    );
+    expect(later.get('note-1').soap.plan).toBe('rest');
+  });
+
   it('wrong patient or encounter fails closed before attestation', () => {
     const svc = new EncounterNoteService();
     svc.openDraft(scope('note-1'), soap, 'author-1');
