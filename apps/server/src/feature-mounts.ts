@@ -217,7 +217,14 @@ export function createFeatureRouter(
 type Slot = FeatureMount | null;
 
 // V1-03 SCHEDULE (DL3). Suggested prefix /api/schedule.
-const schedule: Slot = null;
+const schedule: Slot = {
+  feature: 'schedule',
+  label: 'Schedule',
+  doors: ['front-desk'],
+  prefix: '/api/schedule',
+  page: 'schedule',
+  handler: async (context) => (await import('./schedule-http.js')).createScheduleHandler(context),
+};
 
 // V1-04 VISIT (DL4). Suggested prefix /api/visit.
 const visit: Slot = null;
