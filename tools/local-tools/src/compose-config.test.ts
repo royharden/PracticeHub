@@ -271,6 +271,7 @@ function fixture() {
     '021-threads',
     '030-comms-v2',
     '022-paid-service-loop',
+    '036-checkout-price-list',
     '024-ai-gateway',
     '025-portal-intake',
     '027-analytics',
