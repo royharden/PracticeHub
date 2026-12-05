@@ -14,6 +14,8 @@ export interface Visit {
   readonly visitId: string;
   readonly personId: string;
   readonly assignedClinicianRef: string;
+  /** The booked appointment this visit was opened from, or null for a walk-in. */
+  readonly appointmentId: string | null;
   readonly openedAt: string;
 }
 
@@ -36,16 +38,25 @@ function visitFromRow(row: Record<string, unknown>): Visit {
     visitId: String(row['visit_id']),
     personId: String(row['person_id']),
     assignedClinicianRef: String(row['assigned_clinician_ref']),
+    appointmentId: row['appointment_id'] == null ? null : String(row['appointment_id']),
     openedAt: instant(row['opened_at']),
   };
 }
 
-const visitColumns = 'tenant_id, visit_id, person_id, assigned_clinician_ref, opened_at';
+const visitColumns =
+  'tenant_id, visit_id, person_id, assigned_clinician_ref, appointment_id, opened_at';
 
 export async function insertVisit(exec: VisitSql, visit: Visit): Promise<void> {
   await exec.query(
-    `INSERT INTO encounters.visit (${visitColumns}, synthetic) VALUES ($1,$2,$3,$4,$5,true)`,
-    [visit.tenantId, visit.visitId, visit.personId, visit.assignedClinicianRef, visit.openedAt],
+    `INSERT INTO encounters.visit (${visitColumns}, synthetic) VALUES ($1,$2,$3,$4,$5,$6,true)`,
+    [
+      visit.tenantId,
+      visit.visitId,
+      visit.personId,
+      visit.assignedClinicianRef,
+      visit.appointmentId,
+      visit.openedAt,
+    ],
   );
 }
 
