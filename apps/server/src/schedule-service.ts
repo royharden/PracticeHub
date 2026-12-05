@@ -79,6 +79,8 @@ export interface ScheduleService {
   book(actor: ScheduleActor, request: BookRequest): Promise<ScheduleOutcome>;
   move(actor: ScheduleActor, request: MoveRequest): Promise<ScheduleOutcome>;
   cancel(actor: ScheduleActor, request: CancelRequest): Promise<ScheduleOutcome>;
+  /** Records that a connection of the wrong role asked for the schedule and was refused. */
+  refuseRole(actor: ScheduleActor, role: string): Promise<void>;
 }
 
 export class ScheduleRequestError extends Error {
@@ -423,6 +425,25 @@ export function createScheduleService(deps: ScheduleDependencies): ScheduleServi
   }
 
   return {
+    async refuseRole(actor, role) {
+      const at = deps.now();
+      await deps.transaction(actor.tenantId, (exec) =>
+        appendAuditRecord(exec, {
+          auditId: `sched-${randomUUID()}`,
+          tenantId: actor.tenantId,
+          stream: 'access',
+          action: 'schedule-open',
+          actorRef: actor.actorRef,
+          occurredAt: at,
+          subjectRef: 'schedule',
+          decision: 'deny',
+          reason: 'operations',
+          detail: { refusal: 'role-refused', role: /^[a-z-]{1,32}$/.test(role) ? role : 'unknown' },
+          synthetic: true,
+        }),
+      );
+    },
+
     async options(actor) {
       return deps.transaction(actor.tenantId, async (exec) => ({
         slotMinutes,

@@ -44,15 +44,23 @@ function answer(outcome: ScheduleOutcome): Response {
  * Schedule routes. The host has already checked origin, cookie and CSRF and resolved the staff
  * session into `actor`; nothing here trusts a tenant or person named by the browser.
  */
+/** Who may open the schedule: the front desk works it, the clinician reads the day (V1-10). */
+export const scheduleRoles: readonly string[] = ['front-desk', 'clinician'];
+
 export function createScheduleHttp(
   service: ScheduleService,
-): (request: Request, actor: ScheduleActor) => Promise<Response> {
-  return async (request, actor) => {
+): (request: Request, actor: ScheduleActor, role: string) => Promise<Response> {
+  return async (request, actor, role) => {
     const path = new URL(request.url).pathname;
     if (!path.startsWith(schedulePrefix + '/'))
       return denied('not-found', 404, 'Route unavailable.');
     const route = path.slice(schedulePrefix.length + 1).split('/');
     try {
+      // The schedule names patients, so only staff doors reach it. The refusal is audited.
+      if (!scheduleRoles.includes(role)) {
+        await service.refuseRole(actor, role);
+        return denied('role-refused', 403, 'The schedule is for front desk and clinical staff.');
+      }
       if (request.method === 'GET') {
         if (route.length === 1 && route[0] === 'options') return json(await service.options(actor));
         if (route.length === 3 && route[0] === 'day')
@@ -123,7 +131,10 @@ export function createScheduleHandler(context: {
   readonly now: () => string;
 }): (
   request: Request,
-  connection: { readonly session: { readonly tenantId: string; readonly personId: string } },
+  connection: {
+    readonly role: string;
+    readonly session: { readonly tenantId: string; readonly personId: string };
+  },
 ) => Promise<Response> {
   const handle = createScheduleHttp(
     createScheduleService({
@@ -134,8 +145,9 @@ export function createScheduleHandler(context: {
     }),
   );
   return (request, connection) =>
-    handle(request, {
-      tenantId: connection.session.tenantId,
-      actorRef: connection.session.personId,
-    });
+    handle(
+      request,
+      { tenantId: connection.session.tenantId, actorRef: connection.session.personId },
+      connection.role,
+    );
 }

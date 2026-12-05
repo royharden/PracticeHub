@@ -8,6 +8,7 @@ import {
   dayTimes,
   slotInterval,
 } from './schedule-service.js';
+import { createScheduleHttp } from './schedule-http.js';
 
 const actor = { tenantId: 'northwind-synthetic', actorRef: 'np-morgan-lee' };
 
@@ -125,5 +126,20 @@ describe('schedule writes', () => {
     });
     expect(outcome).toMatchObject({ outcome: 'refused', code: 'version-conflict' });
     expect(db.statements.some((sql) => sql.startsWith('UPDATE'))).toBe(false);
+  });
+});
+
+describe('schedule door', () => {
+  it('refuses a member connection with a 403 and an audit row, before any schedule read', async () => {
+    const db = database(seeded);
+    const handle = createScheduleHttp(service(db.exec));
+    const response = await handle(
+      new Request('http://127.0.0.1:20022/api/schedule/options'),
+      actor,
+      'member',
+    );
+    expect(response.status).toBe(403);
+    expect(db.statements.some((sql) => sql.includes('audit_event'))).toBe(true);
+    expect(db.statements.some((sql) => sql.includes('identity.person'))).toBe(false);
   });
 });
