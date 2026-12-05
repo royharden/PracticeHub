@@ -305,6 +305,7 @@ export async function startStaffJourney(
         member: config.member,
         pool,
         now: wholeSecondNow,
+        frontDeskSessionId: config.sessionId,
       })
     : undefined;
   const activationAdmin = config.activationAdmin
