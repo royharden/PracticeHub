@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -232,6 +232,87 @@ describe('member intake over a real database', () => {
     expect(await response.text()).toBe('');
     expect(added).toEqual([denyRow(intakeRef)]);
     expect(JSON.stringify(added)).not.toContain('np-casey-rivera');
+
+    // The refusal is on record in the member's own practice and invisible from the other one.
+    const [denial] = added;
+    if (!denial) throw new Error('Expected one denial audit row');
+    const otherTenant = 'riverbend-synthetic';
+    const controlId = 'rae-0001'; // Riverbend audit row from seed 009.
+    const lookup = 'SELECT tenant_id, audit_id FROM audit_evidence.audit_event WHERE audit_id = $1';
+    for (const tenant of [tenantId, otherTenant]) {
+      await reader.query('BEGIN READ ONLY');
+      try {
+        await reader.query("SELECT set_config('practicehub.tenant_id', $1, true)", [tenant]);
+        const visible = await reader.query(lookup, [denial.audit_id]);
+        if (tenant === tenantId) {
+          expect(visible.rows).toEqual([{ tenant_id: tenantId, audit_id: denial.audit_id }]);
+        } else {
+          expect(visible.rows).toEqual([]);
+          const control = await reader.query(lookup, [controlId]);
+          expect(control.rows).toEqual([{ tenant_id: otherTenant, audit_id: controlId }]);
+        }
+      } finally {
+        await reader.query('ROLLBACK');
+      }
+    }
+  });
+
+  // what_bug_this_catches: a member intake that never reaches the front desk's queue, is not
+  // bound to the member who sent it, or fails a constraint of the real intake tables.
+  it("puts the member's own submitted intake in the front desk's queue", async () => {
+    const requestId = `dbtest-${run}`;
+    const submitted = `intake-${createHash('sha256')
+      .update(`|${patient}|${requestId}`)
+      .digest('hex')
+      .slice(0, 24)}`;
+    const portal = createMemberIntakeHandler({
+      origin,
+      tenantId,
+      member: { sessionId: memberSessionId, binding, patientState: 'NV' },
+      pool,
+      now: wholeSecondNow,
+      frontDeskSessionId: staffSessionId,
+    });
+    const { response, added } = await served(() =>
+      portal(
+        new Request(`/member/intake`, {
+          method: 'POST',
+          body: `requestId=${requestId}&contactEmail=alex%40synthetic.test&urgency=routine&healthGoal=sleep&consent=yes`,
+          headers: {
+            cookie: memberCookie,
+            origin,
+            'content-type': 'application/x-www-form-urlencoded',
+          },
+        }),
+      ),
+    );
+    expect([response.status, response.headers.get('location')]).toEqual([303, '/member/intake']);
+    expect(added.filter((row) => row.actor_ref === actorRef).map((row) => row.decision)).toEqual([
+      'allow',
+    ]);
+    await reader.query('BEGIN READ ONLY');
+    try {
+      await reader.query(`SET LOCAL practicehub.tenant_id = '${tenantId}'`);
+      const stored = await reader.query(
+        `SELECT s.governed_person_ref, s.status, w.owner_ref, w.subject_ref
+           FROM portal_intake.intake_submission s
+           JOIN events.work_item w ON w.work_item_id = s.work_item_ref
+          WHERE s.tenant_id = $1 AND s.intake_ref = $2`,
+        [tenantId, submitted],
+      );
+      expect(stored.rows).toEqual([
+        {
+          governed_person_ref: patient,
+          status: 'submitted',
+          owner_ref: 'np-morgan-lee',
+          subject_ref: submitted,
+        },
+      ]);
+    } finally {
+      await reader.query('ROLLBACK');
+    }
+    // The member then reads it back through the audited view route, as their own.
+    expect((await page({ intake: submitted })).status).toBe(200);
   });
 
   it('refuses an intake that does not exist, with one deny row naming the asked reference', async () => {
