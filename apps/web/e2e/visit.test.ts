@@ -10,20 +10,16 @@ if (target === undefined || !/^http:\/\/127\.0\.0\.1:2\d{4}$/.test(target)) {
   );
 }
 
-/**
- * Connects as a role from the home page and opens the visit page. The home page is V1-02 SHELL
- * work that was not merged when this was written: this helper is the one place that assumes
- * its controls (a button naming the role, then the "Visit notes" door).
- */
-async function enter(browser: Browser, role: 'clinician' | 'front desk'): Promise<Page> {
+/** Connects from the home page as a role, the way the shell (V1-02) offers it, then opens the page. */
+async function enter(browser: Browser, role: 'Clinician' | 'Front desk'): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   await page.goto(target as string);
-  await page.getByRole('button', { name: new RegExp(role, 'i') }).click();
-  await page.getByRole('link', { name: 'Visit notes' }).click();
+  await page.getByRole('button', { name: role, exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Connected as');
+  await page.goto(`${target as string}/visit`);
   await expect(page.getByRole('heading', { level: 1, name: 'Visit notes' })).toBeVisible();
   return page;
 }
-
 async function write(page: Page, plan: string) {
   for (const [label, text] of [
     ['Subjective', 'Synthetic patient reports a mild cough.'],
@@ -38,7 +34,7 @@ async function write(page: Page, plan: string) {
 test('clinician writes, signs and adds an addendum; a signed note and front desk are refused', async ({
   browser,
 }) => {
-  const clinician = await enter(browser, 'clinician');
+  const clinician = await enter(browser, 'Clinician');
 
   // Keyboard pass: the first control of the page is reachable and usable without a mouse.
   const patient = clinician.getByLabel('Patient');
@@ -61,7 +57,7 @@ test('clinician writes, signs and adds an addendum; a signed note and front desk
   ).toEqual([]);
 
   // Front desk sees the visit without its text and cannot sign it.
-  const frontDesk = await enter(browser, 'front desk');
+  const frontDesk = await enter(browser, 'Front desk');
   await frontDesk
     .getByRole('button', { name: /· draft$/ })
     .first()
