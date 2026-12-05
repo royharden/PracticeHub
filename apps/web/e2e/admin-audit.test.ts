@@ -1,23 +1,25 @@
-import { readFileSync } from 'node:fs';
-
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 // V1-08: the administrator switches document filing off and on, and reads the audit page.
-// Runs against an app started with `local:staff --activation-admin`. No server is opened here:
-// the runtime owner supplies the admitted address and the launch's administrator cookie file.
+// Runs against an app started with the administrator enrolled (`pnpm demo:start`). No server is
+// opened here: the runtime owner supplies the admitted address.
 const target = process.env['PH_STAFF_JOURNEY_URL'];
-const cookieFile = process.env['PH_ACTIVATION_ADMIN_COOKIE_FILE'];
-if (target === undefined || !/^http:\/\/127\.0\.0\.1:2\d{4}$/.test(target) || !cookieFile) {
-  throw new Error(
-    'PH_STAFF_JOURNEY_URL (loopback origin) and PH_ACTIVATION_ADMIN_COOKIE_FILE are required; this test opens no server.',
-  );
+if (target === undefined || !/^http:\/\/127\.0\.0\.1:2\d{4}$/.test(target)) {
+  throw new Error('An admitted PH_STAFF_JOURNEY_URL loopback origin is required.');
 }
 const consolePath = '/api/activation-admin/console';
-// The audit page is a shell page (feature mount `audit-log`). Its steps below need the V1-02
-// shell: the administrator's connection there is not built yet, so they are unproven until then.
 const auditPath = '/audit';
 const auditEntriesPath = '/api/audit-log/entries';
+
+/** Connect on the home page: a browser context holds one connection, the last door clicked. */
+async function enter(page: Page, door: string) {
+  await page.goto(target as string);
+  const button = page.getByRole('button', { name: door, exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('banner')).toContainText(door);
+}
 
 function intakeRow(admin: Page) {
   return admin
@@ -49,10 +51,9 @@ test('capability off refuses filing, on again files, the audit page shows both, 
   browser,
   page: staff,
 }) => {
-  const { cookie } = JSON.parse(readFileSync(cookieFile, 'utf8')) as { cookie: string };
   const adminContext = await browser.newContext();
-  await adminContext.addCookies([{ name: 'ph_activation_admin', value: cookie, url: target }]);
   const admin = await adminContext.newPage();
+  await enter(admin, 'Administrator');
   await admin.goto(target + consolePath);
   await expect(admin.locator('#activation-status')).toHaveText('Activation matrix loaded.');
   // A fresh administrator launch starts switched off; switch on first so "off" is a real change.
@@ -60,7 +61,8 @@ test('capability off refuses filing, on again files, the audit page shows both, 
     await switchTo(admin, 'simulated');
 
   // Ordinary staff: connect and submit an intake, ready to file.
-  await staff.goto(target);
+  await enter(staff, 'Front desk');
+  await staff.goto(target + '/front-desk');
   const [session] = await Promise.all([
     staff.waitForResponse('**/api/session'),
     staff.getByRole('button', { name: 'Connect synthetic staff session', exact: true }).click(),
@@ -106,8 +108,12 @@ test('capability off refuses filing, on again files, the audit page shows both, 
   await admin.keyboard.press('Enter');
   await expect(admin.getByRole('status').last()).toHaveText('Audit trail loaded.');
 
-  // The ordinary staff session holds no administrator cookie, and is not the administrator.
+  // The front-desk connection holds no administrator cookie, and is not the administrator.
   expect((await staff.request.get(target + consolePath)).status()).toBe(401);
   expect((await staff.request.get(target + auditEntriesPath)).status()).toBe(403);
+  // A browser that never chose a door is stopped by the shell before the audit handler.
+  const stranger = await browser.newContext();
+  expect((await stranger.request.get(target + auditEntriesPath)).status()).toBe(401);
+  await stranger.close();
   await adminContext.close();
 });
