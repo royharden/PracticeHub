@@ -2,16 +2,14 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import type { MountPage, PageShell } from '../home/page-contract.js';
 import type {
   SendResult,
   ThreadSummary,
   ThreadView,
 } from '../../../server/src/messages-service.js';
 
-/** The part of the shell's `PageShell` (apps/web/src/home/page-contract.ts) this page uses. */
-export interface MessagesShell {
-  api(path: string, body?: unknown): Promise<Response>;
-}
+type MessagesShell = Pick<PageShell, 'api'>;
 
 interface Directory {
   readonly threads: readonly ThreadSummary[];
@@ -242,6 +240,6 @@ export function MessagesPage({ shell }: { shell: MessagesShell }) {
   );
 }
 
-export function mount(root: HTMLElement, shell: MessagesShell): void {
+export const mount: MountPage = (root, shell) => {
   createRoot(root).render(<MessagesPage shell={shell} />);
-}
+};

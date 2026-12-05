@@ -233,7 +233,14 @@ const visit: Slot = null;
 const checkout: Slot = null;
 
 // V1-06 MESSAGES (DL6). Suggested prefix /api/messages.
-const messages: Slot = null;
+const messages: Slot = {
+  feature: 'messages',
+  label: 'Messages',
+  doors: ['front-desk'],
+  prefix: '/api/messages',
+  page: 'messages',
+  handler: async (context) => (await import('./messages-http.js')).createMessagesHandler(context),
+};
 
 // V1-08 ADMIN audit page (DL8). /api/audit is taken by the staff journey; use /api/audit-log.
 const auditLog: Slot = null;
