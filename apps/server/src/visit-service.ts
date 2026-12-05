@@ -410,6 +410,7 @@ export function createVisitService(deps: VisitDependencies): VisitService {
           visitId: `visit-${createHash('sha256').update(randomUUID()).digest('hex').slice(0, 24)}`,
           personId: request.personId,
           assignedClinicianRef: actor.session.personId,
+          appointmentId: null,
           openedAt: at,
         };
         await insertVisit(exec, visit);
