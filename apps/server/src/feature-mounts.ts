@@ -37,7 +37,13 @@ import type { TenantPool } from '../../../packages/platform/src/tenant-transacti
  */
 export type FeatureRole = 'front-desk' | 'clinician' | 'administrator' | 'member';
 
-/** Who is calling: resolved by the shell from its own cookie, never from request fields. */
+/**
+ * Who is calling: resolved by the shell from its own cookie, never from request fields.
+ * `front-desk` and `clinician` say which door the caller chose and are not a permission.
+ * `administrator` and `member` are given only to the session the launcher enrolled as this
+ * launch's activation administrator or member, checked against the database on every request,
+ * so a handler may refuse every other role on that basis.
+ */
 export interface FeatureConnection {
   readonly role: FeatureRole;
   /** Active synthetic session; `tenantId`, `personId` and `staffAccountId` come from its row. */

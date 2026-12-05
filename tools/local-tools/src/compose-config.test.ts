@@ -257,6 +257,7 @@ function fixture() {
     '008-merge',
     '009-audit',
     '010-pdp',
+    '035-shell-personas',
     '011-consent',
     '012-events',
     '013-policy-clocks',
@@ -763,8 +764,8 @@ it('admits expanded JSON with no indirect inputs', async () => {
   const f = fixture();
   expect(() => verifyResolvedLaneConfiguration(f.lane, f.configText)).not.toThrow();
   await createLocalCli(f.transport, undefined, undefined, f.options).main(['seed']);
-  // One migration, init 002 and the 29 seeds in localSeedPaths.
-  expect(f.execute).toHaveBeenCalledTimes(31);
+  // One migration, init 002 and the 30 seeds in localSeedPaths.
+  expect(f.execute).toHaveBeenCalledTimes(32);
 });
 it.each([
   String.raw`SELECT 1; \connect foreign`,

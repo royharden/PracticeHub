@@ -258,7 +258,7 @@ export function shellConnections(config: StaffMainConfig): ShellConnection[] {
             role: 'member' as const,
             tenantId: config.tenantId,
             sessionId: config.member.sessionId,
-            pages: [{ label: 'Member portal', href: '/member/intake' }],
+            pages: [{ label: 'Member portal', href: '/member' }],
             cookies: [`ph_member=${config.member.binding}; ${strict}; Path=/member`],
           },
         ]
@@ -355,7 +355,9 @@ export async function startStaffJourney(
         isPage: (pathname) => pathname === '/front-desk' || isFeaturePage(featureMounts, pathname),
         staffSession: (request) => {
           const chosen = shell.selected(request);
-          return chosen && chosen.role !== 'front-desk' ? null : chosen?.sessionId;
+          // A cookie from an earlier launch names nobody: refuse instead of serving the default.
+          if (chosen === undefined) return undefined;
+          return chosen?.role === 'front-desk' ? chosen.sessionId : null;
         },
       },
     },

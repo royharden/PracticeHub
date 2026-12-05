@@ -49,6 +49,7 @@ export const localSeedPaths = [
   'infra/postgres/seed/008-merge-seed.sql',
   'infra/postgres/seed/009-audit-seed.sql',
   'infra/postgres/seed/010-pdp-seed.sql',
+  'infra/postgres/seed/035-shell-personas-seed.sql',
   'infra/postgres/seed/011-consent-seed.sql',
   'infra/postgres/seed/012-events-seed.sql',
   'infra/postgres/seed/013-policy-clocks-seed.sql',
