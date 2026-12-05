@@ -8,6 +8,7 @@ import {
   adminTransitionPath,
 } from './activation-console-synthetic-http.js';
 import { createStaffHttp } from './http.js';
+import type { TelehealthRoutes } from './telehealth-http.js';
 import type { NativeStaffJourneyOptions, StaffJourneyService } from './staff-journey.js';
 import type { SyntheticMinioOptions } from '../../../adapters/minio/src/blob-store.js';
 
@@ -20,6 +21,8 @@ export interface LocalStaffOptions {
   readonly activationAdmin?: (request: Request) => Promise<Response>;
   /** Member portal handler with its own member-cookie resolver; never the staff session. */
   readonly memberIntake?: (request: Request) => Promise<Response>;
+  /** Telehealth routes behind the staff session; absent: /api/telehealth/* answers 404. */
+  readonly telehealth?: TelehealthRoutes;
 }
 
 const contentTypes: Readonly<Record<string, string>> = {
@@ -75,6 +78,7 @@ export function startLocalStaffApplication(
     service: options.service,
     origin,
     asset: staffAssets(options.webRoot),
+    ...(options.telehealth ? { telehealth: options.telehealth } : {}),
   });
   const server = createServer((incoming, outgoing) => {
     void (async () => {

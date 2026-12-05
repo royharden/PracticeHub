@@ -151,7 +151,8 @@ export type ConsentReason =
   | 'carrier-stop'
   | 'consent-service-unavailable'
   | 'untrusted-time-context'
-  | 'ordinary-reminder-urgency';
+  | 'ordinary-reminder-urgency'
+  | 'consent-scope-mismatch';
 
 export interface CanSendInput {
   readonly tenantId: string;
@@ -173,11 +174,35 @@ export interface ConsentDecision {
   readonly allow: boolean;
   readonly reason: Exclude<
     ConsentReason,
-    'consent-service-unavailable' | 'untrusted-time-context' | 'ordinary-reminder-urgency'
+    | 'consent-service-unavailable'
+    | 'untrusted-time-context'
+    | 'ordinary-reminder-urgency'
+    | 'consent-scope-mismatch'
   >;
   readonly overlayObligations: readonly string[];
   readonly counselReviewPending: boolean;
   readonly auditInput: ConsentAuditInput;
+}
+
+/** v2 input: the queued consent snapshot is not passed. The port reads the current row itself. */
+export type CanSendInputV2 = Omit<CanSendInput, 'state'>;
+
+/** The consent row a v2 decision was made on. */
+export interface ConsentRowIdentity {
+  readonly tenantId: string;
+  readonly personRef: string;
+  readonly channel: ConsentChannel;
+  readonly purpose: ConsentPurpose;
+  readonly scopeType: 'communication' | 'disclosure';
+  readonly scopeKey: string;
+  readonly lastEventId: string;
+  /** The row's own zone: the reminder's local hour must have been derived in it. */
+  readonly quietHoursTz: string;
+}
+
+export interface ConsentDecisionV2 extends ConsentDecision {
+  /** The row the decision was made on; null only when no row exists (`no-consent-on-record`). */
+  readonly decidedOn: ConsentRowIdentity | null;
 }
 
 export interface ReminderTimeContext {
@@ -259,6 +284,8 @@ export interface ReminderDescriptor {
   readonly workOwner?: 'WP-022';
   readonly work?: ReminderWorkDescriptor;
   readonly decision?: ConsentDecision;
+  /** v2 ports only: the consent row the decision was made on. */
+  readonly consentRow?: ConsentRowIdentity | null;
   readonly dispatch?: ReminderDispatchResult;
 }
 

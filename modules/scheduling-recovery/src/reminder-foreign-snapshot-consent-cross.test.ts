@@ -110,10 +110,22 @@ const foreignRows: readonly [string, ConsentStateSnapshot][] = [
 ];
 
 describe('a consent row of the wrong scope carried in a reminder request', () => {
+  it.each([
+    ['the WP-018 double', new Wp018CanSendDoubleV1()],
+    ['the real canSend, bound straight through', realPassThrough],
+  ] as const)('control: %s hands off a row of the reminder own scope', async (_label, port) => {
+    const { result, dispatched } = await run(port, own);
+    expect(dispatched).toBe(1);
+    expect(result.outcome).toBe('handed-off');
+  });
+
   it.each(foreignRows)('the WP-018 double refuses a row of %s', async (_label, row) => {
     const { result, dispatched } = await run(new Wp018CanSendDoubleV1(), row);
     expect(dispatched).toBe(0);
     expect(result.outcome).toBe('suppressed');
+    // A contract fault, not an outage: named, and never offered for retry.
+    expect(result.reason).toBe('consent-scope-mismatch');
+    expect(result.work?.retryRequired).toBe(false);
   });
 
   it.each(foreignRows)(
@@ -122,6 +134,8 @@ describe('a consent row of the wrong scope carried in a reminder request', () =>
       const { result, dispatched } = await run(realPassThrough, row);
       expect(dispatched).toBe(0);
       expect(result.outcome).toBe('suppressed');
+      expect(result.reason).toBe('consent-scope-mismatch');
+      expect(result.work?.retryRequired).toBe(false);
     },
   );
 });

@@ -84,7 +84,13 @@ describe('recording consent withdrawn during a call (cross-check)', () => {
   it.each(['missing', 'uncertain', 'refused'] as const)(
     'a party who joins mid-call with %s consent ends the all-party permission',
     (consent) => {
-      const joined = applyRecordingDecision(liveCall(), {
+      const before = applyRecordingDecision(liveCall(), {
+        ...policy(),
+        parties: parties('granted'),
+        recordingBytesPresent: true,
+      });
+      expect(before.recording?.playbackPermitted).toBe(true);
+      const joined = applyRecordingDecision(before, {
         ...policy(),
         parties: parties('granted', [{ partyId: 'joined', role: 'additional', consent }]),
         recordingBytesPresent: true,
@@ -140,7 +146,15 @@ describe('recording consent withdrawn during a call (cross-check)', () => {
     expect(decision?.outcome).toBe('quarantined');
   });
 
-  it('a decision is bound to its own tenant and call', () => {
+  it("a legal hold on another call does not change this call's withdrawal outcome", () => {
+    // The hold registry is keyed by call: a hold on cross-call-2 must not turn this call's
+    // quarantine (purge path) into a retained recording, and must apply to cross-call-2.
+    const holds = policy(['cross-call-2']);
+    const mine = applyRecordingDecision(liveCall(), {
+      ...holds,
+      parties: parties('refused'),
+      recordingBytesPresent: true,
+    }).recording;
     const other = applyRecordingDecision(
       answerCall(
         openCall({
@@ -150,18 +164,41 @@ describe('recording consent withdrawn during a call (cross-check)', () => {
           synthetic: true,
         }),
       ),
-      { ...policy(), parties: parties('granted'), recordingBytesPresent: true },
+      { ...holds, parties: parties('refused'), recordingBytesPresent: true },
     ).recording;
-    const mine = applyRecordingDecision(liveCall(), {
-      ...policy(),
-      parties: parties('refused'),
-      recordingBytesPresent: true,
-    }).recording;
-    expect(other).toMatchObject({ tenantId: 'riverbend-synthetic', callId: 'cross-call-2' });
-    expect(mine).toMatchObject({ tenantId, callId, playbackPermitted: false });
+    expect(mine).toMatchObject({ tenantId, callId, outcome: 'quarantined', legalHold: false });
+    expect(other).toMatchObject({
+      tenantId: 'riverbend-synthetic',
+      callId: 'cross-call-2',
+      outcome: 'legal-hold-retain',
+      legalHold: true,
+    });
+    if (mine === null) throw new Error('fixture: decision expected');
+    expect(schedulePurge(mine).outcome).toBe('purge-required');
   });
 
-  it('after the call completes, a withdrawal is still decided by decideRecording for that call', () => {
+  it('OPEN GAP (D-INT-4, VOICE-WITHDRAW): after completion a withdrawal cannot be applied and the stored recording still plays', () => {
+    // Pins today's behaviour. When VOICE-WITHDRAW lands, this case flips: the withdrawal is
+    // applied to the completed call and playback is blocked.
+    const completed = completeCall(
+      applyRecordingDecision(liveCall(), {
+        ...policy(),
+        parties: parties('granted'),
+        recordingBytesPresent: true,
+      }),
+    );
+    expect(() =>
+      applyRecordingDecision(completed, {
+        ...policy(),
+        parties: parties('refused'),
+        recordingBytesPresent: true,
+      }),
+    ).toThrow(/in-progress or voicemail/);
+    if (completed.recording === null) throw new Error('fixture: decision expected');
+    expect(playRecording(completed.recording)).toEqual({ played: true });
+  });
+
+  it('decideRecording on its own (detached from any call) quarantines a refused all-party set', () => {
     const completed = completeCall(
       applyRecordingDecision(liveCall(), {
         ...policy(),

@@ -1,7 +1,9 @@
 import type {
   AuthorityOutcome,
   ConsentDecision,
+  ConsentDecisionV2,
   CanSendInput,
+  CanSendInputV2,
   EscalationDescriptor,
   PendingSchedulingIntent,
   PendingSchedulingIntentInput,
@@ -67,6 +69,19 @@ export interface ConsentDecisionPortV1 {
   readonly contractVersion: 'wp018-cansend-port/v1';
   canSend(input: CanSendInput): Promise<ConsentDecision>;
 }
+
+/**
+ * v2: the port reads the CURRENT consent row for `input.tenantId`, `personRef`, `channel` and
+ * `purpose` at call time (no snapshot is passed) and says which row it decided on. The
+ * orchestrator suppresses a decision made on any other row (`consent-scope-mismatch`), and an
+ * allow without a row. A real binding (WP-044 row items) implements this version.
+ */
+export interface ConsentDecisionPortV2 {
+  readonly contractVersion: 'wp018-cansend-port/v2';
+  canSend(input: CanSendInputV2): Promise<ConsentDecisionV2>;
+}
+
+export type ConsentDecisionPort = ConsentDecisionPortV1 | ConsentDecisionPortV2;
 
 export interface ReminderDispatchPortV1 {
   readonly contractVersion: 'wp044-reminder-dispatch-port/v1';

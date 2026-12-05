@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 import type { StaffIntakeRequest, StaffJourneyService } from './staff-journey.js';
+import { telehealthPathPrefix, type TelehealthRoutes } from './telehealth-http.js';
 
 export interface StaffHttpOptions {
   readonly origin: string;
@@ -8,6 +9,8 @@ export interface StaffHttpOptions {
   readonly sessionId: string;
   readonly service: StaffJourneyService;
   readonly asset: (pathname: string) => Promise<Response>;
+  /** Optional telehealth routes; they run only after the staff cookie, CSRF and session checks. */
+  readonly telehealth?: TelehealthRoutes;
 }
 
 const messages: Readonly<Record<string, [number, string]>> = {
@@ -90,6 +93,9 @@ export function createStaffHttp(
       if (request.method !== 'GET') return denied('method-refused', 405, 'Method unavailable.');
       return options.asset(url.pathname);
     }
+    const telehealth = url.pathname.startsWith(telehealthPathPrefix);
+    // Without an enrollment the namespace does not exist, before any credential is looked at.
+    if (telehealth && !options.telehealth) return denied('not-found', 404, 'Route unavailable.');
     if (request.method === 'POST' && request.headers.get('origin') !== origin.origin) {
       return denied('origin-refused', 403, 'A same-origin request is required.');
     }
@@ -128,6 +134,10 @@ export function createStaffHttp(
         }
         throw error;
       }
+      if (telehealth && options.telehealth && request.method === 'GET') {
+        const reply = await options.telehealth(options.sessionId, 'GET', url.pathname, undefined);
+        return json(reply.body, reply.status);
+      }
       if (request.method === 'GET') {
         if (url.pathname === '/api/status')
           return json(await options.service.status(options.sessionId));
@@ -150,6 +160,10 @@ export function createStaffHttp(
         return denied('invalid-request', 400, 'Invalid JSON.');
       }
       if (!record(body)) return denied('invalid-request', 400, 'An object is required.');
+      if (telehealth && options.telehealth) {
+        const reply = await options.telehealth(options.sessionId, 'POST', url.pathname, body);
+        return json(reply.body, reply.status);
+      }
       if (url.pathname === '/api/intake') {
         if (
           !fields(body, [

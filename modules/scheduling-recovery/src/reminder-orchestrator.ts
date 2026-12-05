@@ -1,5 +1,5 @@
 import type {
-  ConsentDecisionPortV1,
+  ConsentDecisionPort,
   ReminderDispatchPortV1,
   SchedulingRecoveryPortV1,
 } from './ports.js';
@@ -191,7 +191,7 @@ async function priorHandoff(
 
 export async function processReminder(
   scheduling: SchedulingRecoveryPortV1,
-  consent: ConsentDecisionPortV1 | null,
+  consent: ConsentDecisionPort | null,
   dispatch: ReminderDispatchPortV1,
   request: ReminderRequest,
 ): Promise<ReminderDescriptor> {
@@ -199,7 +199,9 @@ export async function processReminder(
   if (
     scheduling.contractVersion !== 'wp040-scheduling-recovery-port/v1' ||
     dispatch.contractVersion !== 'wp044-reminder-dispatch-port/v1' ||
-    (consent !== null && consent.contractVersion !== 'wp018-cansend-port/v1')
+    (consent !== null &&
+      consent.contractVersion !== 'wp018-cansend-port/v1' &&
+      consent.contractVersion !== 'wp018-cansend-port/v2')
   ) {
     throw new SchedulingRecoveryContractError('unsupported dependency contract version');
   }
@@ -301,6 +303,9 @@ export async function processReminder(
                 consentResult.decision.reason === 'consent-pending')),
         ),
         ...(consentResult.kind === 'denied' ? { decision: consentResult.decision } : {}),
+        ...(consentResult.kind === 'denied' && consentResult.consentRow !== undefined
+          ? { consentRow: consentResult.consentRow }
+          : {}),
       }
     );
   }
@@ -392,6 +397,7 @@ export async function processReminder(
         }
       : {}),
     decision: consentResult.decision,
+    ...(consentResult.consentRow === undefined ? {} : { consentRow: consentResult.consentRow }),
     dispatch: result,
   };
 }

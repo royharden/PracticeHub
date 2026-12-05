@@ -7,5 +7,6 @@ export * from './reminder-eligibility.js';
 export * from './reminder-orchestrator.js';
 export * from './testing/deterministic-clock.js';
 export * from './testing/wp018-cansend-double-v1.js';
+export * from './testing/wp018-cansend-double-v2.js';
 export * from './testing/wp040-scheduling-recovery-double-v1.js';
 export * from './testing/wp044-reminder-dispatch-double-v1.js';

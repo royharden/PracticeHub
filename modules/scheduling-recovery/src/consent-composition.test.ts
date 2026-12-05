@@ -215,8 +215,9 @@ describe('WP-041 refuses a consent row of the wrong scope before the real WP-018
     const { result, dispatched } = await attempt(row);
     expect(dispatched).toBe(0);
     expect(result.outcome).toBe('suppressed');
-    expect(result.reason).toBe('consent-service-unavailable');
-    expect(result.work?.retryRequired).toBe(true);
+    // A contract fault, not an outage: retrying cannot fix it (RV9 post-commit finding 1).
+    expect(result.reason).toBe('consent-scope-mismatch');
+    expect(result.work?.retryRequired).toBe(false);
     expect(result.decision).toBeUndefined();
   });
 });
