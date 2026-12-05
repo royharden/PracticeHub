@@ -120,6 +120,8 @@ export interface VisitService {
     session: AuthSession,
     request: { readonly visitId: string; readonly reason: string; readonly soap: SoapBody },
   ): Promise<VisitView>;
+  /** Records that a connection of the wrong role asked for visits and was refused. */
+  refuseRole(session: AuthSession, role: string): Promise<void>;
 }
 
 export class VisitError extends Error {
@@ -373,6 +375,24 @@ export function createVisitService(deps: VisitDependencies): VisitService {
   }
 
   return {
+    async refuseRole(session, role) {
+      await deps.transaction(session.tenantId, (exec) =>
+        appendAuditRecord(exec, {
+          auditId: `visit-${randomUUID()}`,
+          tenantId: session.tenantId,
+          stream: 'access',
+          action: 'visit-open',
+          actorRef: session.personId,
+          occurredAt: deps.now(),
+          subjectRef: 'visit',
+          decision: 'deny',
+          reason: 'operations',
+          detail: { refusal: 'role-refused', role: /^[a-z-]{1,32}$/.test(role) ? role : 'unknown' },
+          synthetic: true,
+        }),
+      );
+    },
+
     async overview(session) {
       return run(session, async (actor, exec) => {
         const tenantId = actor.session.tenantId;
