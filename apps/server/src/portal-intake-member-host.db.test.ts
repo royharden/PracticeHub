@@ -262,7 +262,7 @@ describe('member intake over a real database', () => {
   it("puts the member's own submitted intake in the front desk's queue", async () => {
     const requestId = `dbtest-${run}`;
     const submitted = `intake-${createHash('sha256')
-      .update(`|${patient}|${requestId}`)
+      .update(`${tenantId}|${patient}|${requestId}`)
       .digest('hex')
       .slice(0, 24)}`;
     const portal = createMemberIntakeHandler({
@@ -275,7 +275,7 @@ describe('member intake over a real database', () => {
     });
     const { response, added } = await served(() =>
       portal(
-        new Request(`/member/intake`, {
+        new Request(`${origin}/member/intake`, {
           method: 'POST',
           body: `requestId=${requestId}&contactEmail=alex%40synthetic.test&urgency=routine&healthGoal=sleep&consent=yes`,
           headers: {
