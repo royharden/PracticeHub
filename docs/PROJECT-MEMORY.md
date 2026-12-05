@@ -5,7 +5,7 @@
 The six "Finish and stop" outcomes below were met on December 1 (`a243070`). The finish line is now **v1** in [the definition of done](DEFINITION-OF-DONE.md), reached through [12 work packages](WORK-PACKAGES.md). When its five DONE BOUNDARY conditions hold on one commit, the team stops.
 
 - The "Do NOT build" list below is replaced by the PARKED list in the definition of done. Schedule, messages, visit note, checkout and the member portal are now in scope; telehealth and voice stay parked.
-- **The push rule at the bottom is superseded.** The December 5 fleet rule allows local commits, branches and merges only. Do not push.
+- **The push rule at the bottom applies again.** Pushing a project's own branches and tags to its own existing GitHub remote (github.com/royharden/...) is allowed; no force pushes, no new remotes, no publishing or deploys.
 - All ten `ph` port slots were held by retired seats on December 5. The integrator gets a custody decision from manager G2 before any pair starts a stack. A seat name that matches a retired seat's name is not ownership of its claim.
 - The parallel-lane and port-configuration paragraphs below still apply.
 
