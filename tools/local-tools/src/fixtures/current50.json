@@ -275,6 +275,11 @@
       "path": "modules/telehealth/migrations/0079-telehealth.sql",
       "sha256": "0dceddc7d453642f0d0bbf97a515d499c2414f743276cb51b75f93b0984b1fcd",
       "bytes": 25764
+    },
+    {
+      "path": "modules/scheduling/migrations/0081-scheduling-app-writes.sql",
+      "sha256": "d29bd2e978364eaac1536c9e5a4711c775cff0cd83d38a7f5311d9be28b16539",
+      "bytes": 398
     }
   ]
 }
