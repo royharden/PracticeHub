@@ -96,8 +96,8 @@ function printAddresses() {
   console.log(
     [
       `PracticeHub demo on ph/${instance} (synthetic data, loopback only):`,
-      `  Staff workspace  ${page}/`,
-      `  Member portal    ${page}/member/intake`,
+      `  Home page        ${page}/`,
+      `  Member portal    ${page}/member`,
       `                   cookie: ${join(runtimeDir, 'member-cookie.json')}`,
       `  Administrator    ${page}/api/activation-admin/console`,
       `                   cookie and CSRF value: ${join(runtimeDir, 'admin-cookie.json')}`,
