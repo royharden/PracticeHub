@@ -10,6 +10,7 @@
       "@practicehub/vendor-sim-kit": ["../../sims/vendor-sim-kit/src/index.ts"],
       "@practicehub/vendor-simulator": ["../../sims/vendor-simulator/src/index.ts"],
       "@practicehub/*": ["../../modules/*/src/index.ts"],
+      "@practicehub/vendor-sim-kit": ["../../sims/vendor-sim-kit/src/index.ts"],
       "@practicehub/platform": ["../../packages/platform/src/index.ts"]
     }
   },
