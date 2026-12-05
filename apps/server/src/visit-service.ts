@@ -14,6 +14,7 @@ import {
   listVisits,
   loadNotes,
   loadVisit,
+  loadVisitByAppointment,
   saveNote,
   type Visit,
 } from '../../../modules/encounters/src/visit-note-store.js';
@@ -110,6 +111,11 @@ export interface VisitOverview {
 export interface VisitService {
   overview(session: AuthSession): Promise<VisitOverview>;
   open(session: AuthSession, request: { readonly personId: string }): Promise<VisitView>;
+  /** Opens the visit of a booked appointment, or returns the one already opened from it. */
+  openFromAppointment(
+    session: AuthSession,
+    request: { readonly appointmentId: string },
+  ): Promise<VisitView>;
   view(session: AuthSession, request: { readonly visitId: string }): Promise<VisitView>;
   save(
     session: AuthSession,
@@ -431,6 +437,38 @@ export function createVisitService(deps: VisitDependencies): VisitService {
           personId: request.personId,
           assignedClinicianRef: actor.session.personId,
           appointmentId: null,
+          openedAt: at,
+        };
+        await insertVisit(exec, visit);
+        await allowed(exec, actor, at, 'visit-opened', visit.visitId);
+        return project(exec, actor, visit, []);
+      });
+    },
+
+    async openFromAppointment(session, request) {
+      const appointmentId = request.appointmentId;
+      if (typeof appointmentId !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(appointmentId))
+        throw new VisitError('invalid-request', 'Invalid appointment reference.');
+      return run(session, async (actor, exec, at) => {
+        mustSign(actor, 'visit-opened', appointmentId);
+        const tenantId = actor.session.tenantId;
+        const existing = await loadVisitByAppointment(exec, tenantId, appointmentId);
+        if (existing) return project(exec, actor, existing, await loadNotes(exec, existing));
+        // Read at the moment of opening: a cancelled or moved-away appointment opens no visit.
+        const booked = await exec.query(
+          `SELECT patient_id FROM sched.appointment
+            WHERE tenant_id = $1 AND appointment_id = $2 AND state = 'booked'`,
+          [tenantId, appointmentId],
+        );
+        const patientId = booked.rows[0]?.['patient_id'];
+        if (typeof patientId !== 'string')
+          throw new VisitError('not-found', 'This appointment is not booked in this practice.');
+        const visit: Visit = {
+          tenantId,
+          visitId: `visit-${createHash('sha256').update(randomUUID()).digest('hex').slice(0, 24)}`,
+          personId: patientId,
+          assignedClinicianRef: actor.session.personId,
+          appointmentId,
           openedAt: at,
         };
         await insertVisit(exec, visit);

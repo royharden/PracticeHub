@@ -72,6 +72,12 @@ export function createVisitHttp(service: VisitService): FeatureHandler {
       const text = soap(fields);
       switch (path.slice(visitPathPrefix.length)) {
         case '/open':
+          if (typeof fields['appointmentId'] === 'string')
+            return json(
+              await service.openFromAppointment(session, {
+                appointmentId: fields['appointmentId'],
+              }),
+            );
           return json(
             await service.open(session, {
               personId: typeof fields['personId'] === 'string' ? fields['personId'] : '',
