@@ -165,6 +165,7 @@ export function StaffApp() {
       </a>
       <header>
         <strong>PracticeHub</strong>
+        <a href="/">Home</a>
         <span>Staff workspace</span>
         <span className="badge">Synthetic · Simulated</span>
       </header>

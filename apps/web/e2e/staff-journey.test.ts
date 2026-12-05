@@ -25,7 +25,7 @@ const refusedBySafeguards = {
 };
 
 async function connect(page: Page, origin: string) {
-  await page.goto(origin);
+  await page.goto(origin + '/front-desk');
   await page
     .getByRole('button', {
       name: 'Connect synthetic staff session',
@@ -246,7 +246,7 @@ test('dropped intake response stays blocked until same-identity recovery', async
   });
   const reset = page.getByRole('button', { name: 'Start another intake', exact: true });
   const recover = page.getByRole('button', { name: 'Recover intake', exact: true });
-  await page.goto(target);
+  await page.goto(target + '/front-desk');
   await page
     .getByRole('button', {
       name: 'Connect synthetic staff session',

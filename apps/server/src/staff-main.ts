@@ -10,7 +10,9 @@ import {
   isActivationAdminEnrollment,
   type ActivationAdminEnrollment,
 } from './activation-admin-enrollment.js';
+import { createFeatureRouter, featureMounts, isFeaturePage } from './feature-mounts.js';
 import { startBoundLocalStaffApplication } from './local.js';
+import { createShell, type ShellConnection } from './shell-http.js';
 import { isMemberEnrollment, type MemberEnrollment } from './portal-intake-member-enrollment.js';
 import type { NativeStaffJourneyOptions } from './staff-journey.js';
 
@@ -34,6 +36,43 @@ export interface StaffMainConfig {
   readonly member?: MemberEnrollment;
   /** Optional activation administrator. Absent: the admin paths answer 404 and none of its code loads. */
   readonly activationAdmin?: ActivationAdminEnrollment;
+  /**
+   * More staff the home page can connect as, each with a session row the launcher wrote. The
+   * clinician works in this practice; the second practice's front desk works in another tenant.
+   */
+  readonly connections?: readonly StaffConnectionConfig[];
+}
+
+export interface StaffConnectionConfig {
+  readonly key: 'clinician' | 'second-practice';
+  readonly tenantId: string;
+  readonly sessionId: string;
+}
+
+const idPattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/** A clinician belongs to this practice and a second practice is another one; no session twice. */
+function validConnections(value: unknown, tenantId: unknown, taken: readonly unknown[]): boolean {
+  if (value === undefined) return true;
+  if (!Array.isArray(value)) return false;
+  const sessions = [
+    ...taken,
+    ...value.map((entry: unknown) => record(entry) && entry['sessionId']),
+  ];
+  return (
+    new Set(sessions).size === sessions.length &&
+    new Set(value.map((entry: unknown) => record(entry) && entry['key'])).size === value.length &&
+    value.every(
+      (entry: unknown) =>
+        record(entry) &&
+        typeof entry['tenantId'] === 'string' &&
+        idPattern.test(entry['tenantId']) &&
+        typeof entry['sessionId'] === 'string' &&
+        idPattern.test(entry['sessionId']) &&
+        ((entry['key'] === 'clinician' && entry['tenantId'] === tenantId) ||
+          (entry['key'] === 'second-practice' && entry['tenantId'] !== tenantId)),
+    )
+  );
 }
 
 const journeyCapabilities = ['portal.intake', 'documents.intake', 'documents.records'];
@@ -101,6 +140,17 @@ export function parseStaffMainConfig(raw: string): StaffMainConfig {
     throw new Error(
       'Invalid activation administrator enrollment in the staff journey configuration.',
     );
+  }
+  if (
+    !validConnections(value['connections'], value['tenantId'], [
+      value['sessionId'],
+      record(member) ? member['sessionId'] : null,
+      record(activationAdmin) && record(activationAdmin['admin'])
+        ? activationAdmin['admin']['sessionId']
+        : undefined,
+    ])
+  ) {
+    throw new Error('Invalid connections in the staff journey configuration.');
   }
   return value as unknown as StaffMainConfig;
 }
@@ -179,6 +229,64 @@ export function createStaffScenario(
   };
 }
 
+/** Everyone the home page can connect as in this launch, with the pages they already had. */
+export function shellConnections(config: StaffMainConfig): ShellConnection[] {
+  const strict = 'HttpOnly; SameSite=Strict';
+  const frontDesk = [{ label: 'Intake and documents', href: '/front-desk' }];
+  const extra = (key: StaffConnectionConfig['key']) =>
+    (config.connections ?? []).filter((entry) => entry.key === key);
+  return [
+    {
+      key: 'front-desk',
+      label: 'Front desk',
+      role: 'front-desk',
+      tenantId: config.tenantId,
+      sessionId: config.sessionId,
+      pages: frontDesk,
+    },
+    ...extra('clinician').map((entry) => ({
+      ...entry,
+      label: 'Clinician',
+      role: 'clinician' as const,
+      pages: [],
+    })),
+    ...(config.member
+      ? [
+          {
+            key: 'member',
+            label: 'Member',
+            role: 'member' as const,
+            tenantId: config.tenantId,
+            sessionId: config.member.sessionId,
+            pages: [{ label: 'Member portal', href: '/member/intake' }],
+            cookies: [`ph_member=${config.member.binding}; ${strict}; Path=/member`],
+          },
+        ]
+      : []),
+    ...(config.activationAdmin
+      ? [
+          {
+            key: 'administrator',
+            label: 'Administrator',
+            role: 'administrator' as const,
+            tenantId: config.tenantId,
+            sessionId: config.activationAdmin.admin.sessionId,
+            pages: [{ label: 'Module activation', href: '/api/activation-admin/console' }],
+            cookies: [
+              `ph_activation_admin=${config.activationAdmin.cookie}; ${strict}; Path=/api/activation-admin`,
+            ],
+          },
+        ]
+      : []),
+    ...extra('second-practice').map((entry) => ({
+      ...entry,
+      label: 'Second practice front desk',
+      role: 'front-desk' as const,
+      pages: frontDesk,
+    })),
+  ];
+}
+
 /** Builds the real bindings and opens the listener. The pool factory carries the driver. */
 export async function startStaffJourney(
   config: StaffMainConfig,
@@ -207,10 +315,29 @@ export async function startStaffJourney(
         webRoot: config.webRoot,
       })
     : undefined;
+  const origin = `http://127.0.0.1:${config.port}`;
+  const connections = shellConnections(config);
+  const shell = createShell({
+    origin,
+    pool,
+    now: wholeSecondNow,
+    connections,
+    mounts: featureMounts,
+  });
+  const features = createFeatureRouter({
+    mounts: featureMounts,
+    context: { origin, pool, now: wholeSecondNow },
+    connect: (request) => shell.connect(request),
+  });
+  const frontDeskSessions = new Map(
+    connections
+      .filter((connection) => connection.role === 'front-desk')
+      .map((connection) => [connection.sessionId, connection.tenantId]),
+  );
   return startBoundLocalStaffApplication(
     {
       pool,
-      tenantForSession: (sessionId) => (sessionId === config.sessionId ? config.tenantId : null),
+      tenantForSession: (sessionId) => frontDeskSessions.get(sessionId) ?? null,
       scenarioForSession: createStaffScenario(config, pool, wholeSecondNow),
       now: wholeSecondNow,
       objectStore: config.objectStore,
@@ -221,6 +348,15 @@ export async function startStaffJourney(
       webRoot: config.webRoot,
       ...(memberIntake ? { memberIntake } : {}),
       ...(activationAdmin ? { activationAdmin } : {}),
+      shell: {
+        handle: (request) => shell.handle(request),
+        features,
+        isPage: (pathname) => pathname === '/front-desk' || isFeaturePage(featureMounts, pathname),
+        staffSession: (request) => {
+          const chosen = shell.selected(request);
+          return chosen && chosen.role !== 'front-desk' ? null : chosen?.sessionId;
+        },
+      },
     },
   );
 }

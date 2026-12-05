@@ -20,6 +20,23 @@ export interface LocalStaffOptions {
   readonly activationAdmin?: (request: Request) => Promise<Response>;
   /** Member portal handler with its own member-cookie resolver; never the staff session. */
   readonly memberIntake?: (request: Request) => Promise<Response>;
+  /** Home page, connections and listed features. Absent: the staff workspace alone. */
+  readonly shell?: LocalShell;
+}
+
+export interface LocalShell {
+  /** Answers `/api/shell` and everything under it. */
+  handle(request: Request): Promise<Response>;
+  /** Answers a request under a listed feature prefix, or returns null. */
+  features(request: Request): Promise<Response | null>;
+  /** Paths answered with the shell page: the staff workspace and each feature's page. */
+  isPage(pathname: string): boolean;
+  /**
+   * The front-desk session the browser connected as on the home page. Undefined when it has not
+   * connected there, so the staff workspace serves the launch's own session as before. Null when
+   * it connected as someone who is not front desk: the staff API then answers 401.
+   */
+  staffSession(request: Request): string | null | undefined;
 }
 
 const contentTypes: Readonly<Record<string, string>> = {
@@ -30,13 +47,17 @@ const contentTypes: Readonly<Record<string, string>> = {
 };
 
 /** Fixed built assets only; never serve a checkout, credentials, source or private artifacts. */
-export function staffAssets(webRoot: string): (pathname: string) => Promise<Response> {
+export function staffAssets(
+  webRoot: string,
+  isPage: (pathname: string) => boolean = () => false,
+): (pathname: string) => Promise<Response> {
   const base = resolve(webRoot);
   return async (pathname) => {
-    if (pathname !== '/' && !/^\/assets\/[a-zA-Z0-9_-]+\.(?:js|css|svg)$/.test(pathname)) {
+    const page = pathname === '/' || isPage(pathname);
+    if (!page && !/^\/assets\/[a-zA-Z0-9_-]+\.(?:js|css|svg)$/.test(pathname)) {
       return new Response('Not found', { status: 404 });
     }
-    const file = resolve(base, pathname === '/' ? 'index.html' : pathname.slice(1));
+    const file = resolve(base, page ? 'index.html' : pathname.slice(1));
     if (!file.startsWith(base + sep)) return new Response('Not found', { status: 404 });
     try {
       const actualBase = await realpath(base);
@@ -70,12 +91,43 @@ export function startLocalStaffApplication(
     throw new Error('An explicitly assigned agent-ports port is required.');
   }
   const origin = `http://127.0.0.1:${options.port}`;
-  const handle = createStaffHttp({
-    sessionId: options.sessionId,
-    service: options.service,
-    origin,
-    asset: staffAssets(options.webRoot),
-  });
+  const { shell } = options;
+  const asset = staffAssets(options.webRoot, shell ? (path) => shell.isPage(path) : undefined);
+  // One staff handler per front-desk session, each with its own cookie and CSRF value.
+  const staffHandlers = new Map<string, (request: Request) => Promise<Response>>();
+  const staffFor = (sessionId: string) => {
+    let staff = staffHandlers.get(sessionId);
+    if (!staff) {
+      staff = createStaffHttp({ sessionId, service: options.service, origin, asset });
+      staffHandlers.set(sessionId, staff);
+    }
+    return staff;
+  };
+  staffFor(options.sessionId);
+  const handle = async (request: Request): Promise<Response> => {
+    const { pathname } = new URL(request.url);
+    if (shell && (pathname === '/api/shell' || pathname.startsWith('/api/shell/'))) {
+      return shell.handle(request);
+    }
+    const feature = shell ? await shell.features(request) : null;
+    if (feature) return feature;
+    const chosen = shell?.staffSession(request);
+    if (chosen === null && pathname.startsWith('/api/')) {
+      return new Response(
+        JSON.stringify({
+          error: { code: 'unauthorized', message: 'The staff session is unavailable.' },
+        }),
+        {
+          status: 401,
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'cache-control': 'no-store',
+          },
+        },
+      );
+    }
+    return staffFor(chosen ?? options.sessionId)(request);
+  };
   const server = createServer((incoming, outgoing) => {
     void (async () => {
       if (incoming.socket.remoteAddress !== '127.0.0.1') {
@@ -145,7 +197,13 @@ export function startLocalStaffApplication(
             }),
       });
       const response = await handleRequest(request);
-      outgoing.writeHead(response.status, Object.fromEntries(response.headers));
+      const responseHeaders: Record<string, string | string[]> = Object.fromEntries(
+        response.headers,
+      );
+      // Connecting sets the shell cookie and an earlier page's cookie in one answer.
+      const cookies = response.headers.getSetCookie();
+      if (cookies.length > 1) responseHeaders['set-cookie'] = cookies;
+      outgoing.writeHead(response.status, responseHeaders);
       outgoing.end(Buffer.from(await response.arrayBuffer()));
     })().catch(() => {
       if (!outgoing.headersSent)
