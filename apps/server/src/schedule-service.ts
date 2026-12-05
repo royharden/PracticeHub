@@ -17,8 +17,25 @@ export interface ScheduleDependencies {
   readonly capability: SchedulingCapabilityPort;
   /** Server clock as a whole-second UTC instant. */
   now(): string;
+  /** Tells the patient about a booking or a cancellation. Absent: nothing is sent. */
+  readonly notifier?: ScheduleNotifier;
 }
 
+/** What became of the patient's message. The booking stands either way. */
+export interface ScheduleNotice {
+  readonly sent: boolean;
+  /** Why nothing was sent, in the sender's own words (for example a consent refusal). */
+  readonly reason: string | null;
+}
+export interface ScheduleNotification {
+  readonly kind: 'reminder' | 'cancelled';
+  readonly patientId: string;
+  /** The same appointment and kind is the same message: a resend is never a second send. */
+  readonly requestId: string;
+}
+export interface ScheduleNotifier {
+  notify(actor: ScheduleActor, notification: ScheduleNotification): Promise<ScheduleNotice>;
+}
 export interface ScheduleAppointment {
   readonly appointmentId: string;
   readonly version: number;
@@ -53,6 +70,8 @@ export type ScheduleOutcome =
   | {
       readonly outcome: 'booked' | 'moved' | 'cancelled';
       readonly appointment: ScheduleAppointment;
+      /** Present when a notifier is bound: whether the patient's message went out. */
+      readonly notice?: ScheduleNotice;
     }
   | { readonly outcome: 'refused'; readonly code: ScheduleRefusalCode; readonly message: string };
 
@@ -290,6 +309,31 @@ export function createScheduleService(deps: ScheduleDependencies): ScheduleServi
     });
   }
 
+  /**
+   * Runs after the change has committed, so a message problem never undoes an appointment and a
+   * refused change sends nothing. The sender decides consent and quiet hours and audits its own
+   * refusals; here its answer is only carried back to the page.
+   */
+  async function notified(
+    actor: ScheduleActor,
+    outcome: ScheduleOutcome,
+    kind: ScheduleNotification['kind'],
+  ): Promise<ScheduleOutcome> {
+    if (deps.notifier === undefined || outcome.outcome === 'refused') return outcome;
+    const { appointmentId, patientId } = outcome.appointment;
+    let notice: ScheduleNotice;
+    try {
+      notice = await deps.notifier.notify(actor, {
+        kind,
+        patientId,
+        requestId: `${kind}-${appointmentId}`,
+      });
+    } catch {
+      notice = { sent: false, reason: 'unavailable' };
+    }
+    return { ...outcome, notice };
+  }
+
   /** Serialises every writer on these subjects, then names who is already booked in the slot. */
   async function conflicts(
     exec: Queryable,
@@ -489,7 +533,7 @@ export function createScheduleService(deps: ScheduleDependencies): ScheduleServi
       )
         throw new ScheduleRequestError('Invalid booking');
       const appointmentId = derivedId(actor.tenantId, actor.actorRef, request.requestId);
-      return write(
+      const outcome = await write(
         actor,
         'commit-booking',
         'appointment-book',
@@ -548,13 +592,14 @@ export function createScheduleService(deps: ScheduleDependencies): ScheduleServi
           };
         },
       );
+      return notified(actor, outcome, 'reminder');
     },
 
     async move(actor, request) {
       changeRequest(request);
       const slot = slotInterval(request.date, request.time);
       if (slot === null) throw new ScheduleRequestError('Invalid new time');
-      return write(
+      const outcome = await write(
         actor,
         'replace-appointment',
         'appointment-move',
@@ -602,11 +647,13 @@ export function createScheduleService(deps: ScheduleDependencies): ScheduleServi
           };
         },
       );
+      // The moved appointment is a new one, so the patient gets a reminder for the new time.
+      return notified(actor, outcome, 'reminder');
     },
 
     async cancel(actor, request) {
       changeRequest(request);
-      return write(
+      const outcome = await write(
         actor,
         'cancel-appointment',
         'appointment-cancel',
@@ -625,6 +672,7 @@ export function createScheduleService(deps: ScheduleDependencies): ScheduleServi
           };
         },
       );
+      return notified(actor, outcome, 'cancelled');
     },
   };
 }
