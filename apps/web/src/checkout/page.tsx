@@ -83,7 +83,12 @@ export function CheckoutPage({ shell }: { shell: PageShell }) {
   function settled(result: CheckoutResult) {
     setReceipts((current) => [
       result.receipt,
-      ...current.filter((receipt) => receipt.checkoutId !== result.receipt.checkoutId),
+      // Only this patient's other receipts stay, so the list never shows two patients at once.
+      ...current.filter(
+        (receipt) =>
+          receipt.checkoutId !== result.receipt.checkoutId &&
+          receipt.patientRef === result.receipt.patientRef,
+      ),
     ]);
     setBalance(result.balance);
   }
