@@ -8,13 +8,14 @@ import {
 } from '../../../modules/catalog-cash/src/order-store.js';
 import type { LedgerPostInput } from '../../../modules/payments-ledger/src/ledger.js';
 import type { PaymentRailPort } from '../../../modules/payments-ledger/src/payment-rail.js';
-import { createSimulatedCardRail } from './checkout-http.js';
+import { createCheckoutRoutes, createSimulatedCardRail } from './checkout-http.js';
 import {
   cartTotal,
   composeCheckoutLoop,
   receiptFrom,
   serviceName,
   type CheckoutLoopPorts,
+  type CheckoutService,
 } from './checkout-service.js';
 import { minorUnits, paymentJournalFromRows, withinCallerTransaction } from './checkout-store.js';
 
@@ -300,5 +301,28 @@ describe('checkout money and receipts', () => {
     });
     for (const text of ['BEGIN', 'SELECT 1', 'COMMIT', 'ROLLBACK']) await exec.query(text);
     expect(seen).toEqual(['SELECT 1']);
+  });
+});
+
+describe('checkout routes', () => {
+  it('turns away a member or administrator connection with an audited 403, before any read', async () => {
+    const refused: string[] = [];
+    // Only refuseRole exists: any other call on the service would throw.
+    const service = {
+      refuseRole: (caller: { actorRef: string }, role: string) => {
+        refused.push(`${caller.actorRef}:${role}`);
+        return Promise.resolve();
+      },
+    } as unknown as CheckoutService;
+    const routes = createCheckoutRoutes(service);
+    for (const role of ['member', 'administrator'] as const) {
+      const response = await routes(new Request('http://127.0.0.1:20062/api/checkout/price-list'), {
+        role,
+        session: { tenantId, personId: 'person-1', principal: 'staff', synthetic: true },
+      } as unknown as Parameters<typeof routes>[1]);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ error: { code: 'role-refused' } });
+    }
+    expect(refused).toEqual(['person-1:member', 'person-1:administrator']);
   });
 });

@@ -53,6 +53,7 @@ import {
   loadCheckoutOrders,
   loadOffers,
   loadPatientOrders,
+  loadPatients,
   loadPaymentJournal,
   withinCallerTransaction,
   type CheckoutOrderRow,
@@ -62,6 +63,7 @@ import {
   checkoutCurrency,
   type CheckoutAccount,
   type CheckoutCard,
+  type CheckoutPatient,
   type CheckoutPayRequest,
   type CheckoutReceipt,
   type CheckoutRefundRequest,
@@ -88,12 +90,15 @@ export interface CheckoutCaller {
 
 export interface CheckoutService {
   priceList(caller: CheckoutCaller): Promise<readonly PriceListItem[]>;
+  patients(caller: CheckoutCaller): Promise<readonly CheckoutPatient[]>;
   account(
     caller: CheckoutCaller,
     request: { readonly patientRef: string },
   ): Promise<CheckoutAccount>;
   pay(caller: CheckoutCaller, request: CheckoutPayRequest): Promise<CheckoutResult>;
   refund(caller: CheckoutCaller, request: CheckoutRefundRequest): Promise<CheckoutResult>;
+  /** Records that a connection outside the staff doors was turned away, before any read. */
+  refuseRole(caller: CheckoutCaller, role: string): Promise<void>;
 }
 
 export class CheckoutError extends Error {
@@ -380,11 +385,37 @@ export function createCheckoutService(deps: CheckoutDependencies): CheckoutServi
   }
 
   return {
+    async refuseRole(caller, role) {
+      const at = deps.now();
+      await deps.transaction(caller.tenantId, (exec) =>
+        appendAuditRecord(exec, {
+          auditId: `checkout-${randomUUID()}`,
+          tenantId: caller.tenantId,
+          stream: 'access',
+          action: 'checkout-open',
+          actorRef: caller.actorRef,
+          occurredAt: at,
+          subjectRef: 'checkout',
+          decision: 'deny',
+          reason: 'operations',
+          detail: { refusal: 'role-refused', role: /^[a-z-]{1,32}$/.test(role) ? role : 'unknown' },
+          synthetic: true,
+        }),
+      );
+    },
+
     async priceList(caller) {
       return run(caller, async (scope) => {
         allowed(scope);
         const offers = await loadOffers(scope.exec, scope.tenantId, checkoutCurrency, scope.at);
         return offers.map(priceListItem);
+      });
+    },
+
+    async patients(caller) {
+      return run(caller, async (scope) => {
+        allowed(scope);
+        return loadPatients(scope.exec, scope.tenantId, null);
       });
     },
 
@@ -447,6 +478,11 @@ export function createCheckoutService(deps: CheckoutDependencies): CheckoutServi
             throw new CheckoutError('refused', 'A repeated payment must not change its details');
           }
           return result(scope, checkoutId);
+        }
+        // Money is taken only for an active patient of this practice, never for a typed reference.
+        if ((await loadPatients(scope.exec, scope.tenantId, request.patientRef)).length === 0) {
+          allowed(scope);
+          throw new CheckoutError('not-found', 'Patient unavailable in this staff scope');
         }
         const priceList = await loadOffers(scope.exec, scope.tenantId, checkoutCurrency, scope.at);
         const offers = offerRefs.map((offerRef) => {

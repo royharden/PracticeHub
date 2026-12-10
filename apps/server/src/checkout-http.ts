@@ -50,10 +50,21 @@ export function createSimulatedCardRail(): (card: CheckoutCard) => PaymentRailPo
   return (card) => (card === 'sim-card-decline' ? declining : approving);
 }
 
+/** Who may open checkout: the two staff doors, as on the schedule and the visit. */
+export const checkoutRoles: readonly string[] = ['front-desk', 'clinician'];
+
 /** The four checkout routes over a service; the shell has already checked origin, cookie and CSRF. */
 export function createCheckoutRoutes(service: CheckoutService): FeatureHandler {
   return async (request, connection) => {
     const session = connection.session;
+    // Checkout names patients and takes money, so only staff doors reach it. The refusal is audited.
+    if (!checkoutRoles.includes(connection.role)) {
+      await service.refuseRole(
+        { tenantId: session.tenantId, actorRef: session.personId },
+        connection.role,
+      );
+      return featureError('role-refused', 403, 'Checkout is for front desk and clinical staff.');
+    }
     // Staff only, as on the staff API: a member connection never takes or refunds a payment.
     if (session.principal !== 'staff' || session.synthetic !== true) {
       return featureError('refused', 403, statuses.refused[1]);
@@ -63,6 +74,7 @@ export function createCheckoutRoutes(service: CheckoutService): FeatureHandler {
     try {
       if (request.method === 'GET') {
         if (route === 'price-list') return featureJson(await service.priceList(caller));
+        if (route === 'patients') return featureJson(await service.patients(caller));
         return featureError('not-found', 404, 'Route unavailable.');
       }
       let body: unknown;
