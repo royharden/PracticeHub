@@ -604,18 +604,26 @@ async function validateRetainedResources(requirePresent = false) {
 // App-only starts nothing, so every retained resource must already be there.
 await validateRetainedResources(appOnly);
 
-const networks = required(
-  await run(target.tools.docker, ['network', 'ls', '-q']),
-  'network inventory',
-)
-  .stdout.trim()
-  .split(/\s+/)
-  .filter(Boolean);
-if (networks.length) {
-  const items = JSON.parse(
-    required(await run(target.tools.docker, ['network', 'inspect', ...networks]), 'IPAM inspection')
-      .stdout,
-  );
+const listNetworks = async () =>
+  required(await run(target.tools.docker, ['network', 'ls', '-q']), 'network inventory')
+    .stdout.trim()
+    .split(/\s+/)
+    .filter(Boolean);
+let networks = await listNetworks();
+let inspectedNetworks = networks.length
+  ? await run(target.tools.docker, ['network', 'inspect', ...networks])
+  : undefined;
+if (inspectedNetworks && inspectedNetworks.status !== 0) {
+  // Another stack on this machine can create or remove a network between the listing and the
+  // inspection, and Docker then fails the whole command. List afresh and ask once more.
+  console.log('A network changed during the subnet check; listing the networks again...');
+  networks = await listNetworks();
+  inspectedNetworks = networks.length
+    ? await run(target.tools.docker, ['network', 'inspect', ...networks])
+    : undefined;
+}
+if (inspectedNetworks) {
+  const items = JSON.parse(required(inspectedNetworks, 'IPAM inspection').stdout);
   const ipv4 = (ip) => ip.split('.').reduce((n, octet) => n * 256 + Number(octet), 0);
   const range = (cidr) => {
     const [ip, bits] = cidr.split('/');
