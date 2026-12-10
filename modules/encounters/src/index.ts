@@ -1,5 +1,17 @@
 export { EncounterNoteService, EncounterNoteError } from './note-lifecycle.js';
 export type { EncounterNote, NoteEvent } from './note-lifecycle.js';
+export {
+  VisitStoreError,
+  insertVisit,
+  listVisits,
+  loadNotes,
+  loadVisit,
+  loadVisitByAppointment,
+  visitStage,
+  visitStagesByAppointment,
+  saveNote,
+} from './visit-note-store.js';
+export type { Visit, VisitSql, VisitStage, VisitSummary } from './visit-note-store.js';
 export { MedicationList, MedListError } from './med-list.js';
 export { ResultsReleaseService, ResultsReleaseError, exceptionCodes } from './results-release.js';
 export type {
