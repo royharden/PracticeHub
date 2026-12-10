@@ -26,6 +26,7 @@ import {
   createTenantTransactionRunner,
   type TenantPool,
 } from '../../../packages/platform/src/tenant-transaction.js';
+import { loadPaidVisits } from './checkout-visit.js';
 
 export interface VisitDependencies {
   /** Restricted app role, SET LOCAL tenant, one real transaction, rollback on throw. */
@@ -91,7 +92,8 @@ export interface VisitView {
   readonly patientName: string;
   readonly assignedClinicianRef: string;
   readonly openedAt: string;
-  readonly status: 'open' | 'draft' | 'signed';
+  /** `paid` is a signed visit whose checkout is paid in full and not refunded (B-10b). */
+  readonly status: 'open' | 'draft' | 'signed' | 'paid';
   /** `withheld` when this role may not read clinical notes; `notes` is then empty. */
   readonly content: 'shown' | 'withheld';
   readonly notes: readonly VisitNoteView[];
@@ -157,8 +159,10 @@ interface Actor {
   readonly access: VisitAccess;
 }
 
-function status(state: NoteState | null | undefined): VisitView['status'] {
-  return state == null ? 'open' : state === 'signed-in-authority' ? 'signed' : 'draft';
+function status(state: NoteState | null | undefined, paid = false): VisitView['status'] {
+  if (state == null) return 'open';
+  if (state !== 'signed-in-authority') return 'draft';
+  return paid ? 'paid' : 'signed';
 }
 
 function validSoap(soap: SoapBody): boolean {
@@ -296,13 +300,17 @@ export function createVisitService(deps: VisitDependencies): VisitService {
     notes: readonly EncounterNote[],
   ): Promise<VisitView> {
     const [patient] = await patients(exec, visit.tenantId, visit.personId);
+    const paid = await loadPaidVisits(exec, visit.tenantId, [visit.visitId]);
     return {
       visitId: visit.visitId,
       personId: visit.personId,
       patientName: patient?.name ?? visit.personId,
       assignedClinicianRef: visit.assignedClinicianRef,
       openedAt: visit.openedAt,
-      status: status(notes.find((note) => note.amendmentReason === null)?.state),
+      status: status(
+        notes.find((note) => note.amendmentReason === null)?.state,
+        paid.has(visit.visitId),
+      ),
       content: actor.access.read ? 'shown' : 'withheld',
       notes: actor.access.read
         ? notes.map((note) => ({
@@ -404,17 +412,23 @@ export function createVisitService(deps: VisitDependencies): VisitService {
         const tenantId = actor.session.tenantId;
         const people = await patients(exec, tenantId, null);
         const names = new Map(people.map((person) => [person.personId, person.name]));
+        const visits = await listVisits(exec, tenantId);
+        const paid = await loadPaidVisits(
+          exec,
+          tenantId,
+          visits.map((visit) => visit.visitId),
+        );
         return {
           tenantId,
           actorRef: actor.session.personId,
           roles: actor.roles.map((role) => role.roleKey),
           access: actor.access,
-          visits: (await listVisits(exec, tenantId)).map((visit) => ({
+          visits: visits.map((visit) => ({
             visitId: visit.visitId,
             personId: visit.personId,
             patientName: names.get(visit.personId) ?? visit.personId,
             openedAt: visit.openedAt,
-            status: status(visit.noteState),
+            status: status(visit.noteState, paid.has(visit.visitId)),
           })),
           patients: people,
         };

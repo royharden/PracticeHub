@@ -175,7 +175,7 @@ export function VisitApp({ api }: { api: VisitApi }) {
           {signed.map((note) => (
             <SignedNote key={note.noteId} note={note} />
           ))}
-          {visit.status !== 'signed' && visit.content === 'shown' ? (
+          {visit.status !== 'signed' && visit.status !== 'paid' && visit.content === 'shown' ? (
             <form
               onSubmit={(event) =>
                 submit(event, 'Note saved.', (form) => api.save(visit.visitId, noteText(form)))
@@ -189,7 +189,7 @@ export function VisitApp({ api }: { api: VisitApi }) {
             </form>
           ) : null}
           <button
-            disabled={busy || visit.status === 'signed'}
+            disabled={busy || visit.status === 'signed' || visit.status === 'paid'}
             onClick={() => {
               void act('Note signed. It is now read-only.', () => api.sign(visit.visitId));
             }}
@@ -197,6 +197,13 @@ export function VisitApp({ api }: { api: VisitApi }) {
             Sign note
           </button>
           {visit.status === 'signed' ? (
+            <p>
+              <a href={`/checkout?visit=${visit.visitId}&patient=${visit.personId}`}>
+                Take payment for this visit
+              </a>
+            </p>
+          ) : null}
+          {visit.status === 'signed' || visit.status === 'paid' ? (
             <form
               onSubmit={(event) =>
                 submit(event, 'Addendum signed and added.', (form) =>

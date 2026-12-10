@@ -53,6 +53,8 @@ export interface CheckoutPayRequest {
   readonly patientRef: string;
   readonly offerRefs: readonly string[];
   readonly card: CheckoutCard;
+  /** The signed visit this payment is for, when it was opened from one; one checkout per visit. */
+  readonly visitId?: string;
 }
 
 export interface CheckoutRefundRequest {

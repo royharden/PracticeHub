@@ -42,7 +42,18 @@ async function call<T>(shell: PageShell, route: string, body?: unknown): Promise
   return value;
 }
 
+/** `/checkout?visit=<id>&patient=<ref>`: the signed visit this payment is for (B-10b). */
+function visitFromAddress(): { readonly visitId: string; readonly patientRef: string } | null {
+  const query = new URLSearchParams(window.location.search);
+  const visitId = query.get('visit');
+  const patientRef = query.get('patient');
+  return visitId !== null && /^visit-[a-f0-9]{24}$/.test(visitId) && patientRef !== null
+    ? { visitId, patientRef }
+    : null;
+}
+
 export function CheckoutPage({ shell }: { shell: PageShell }) {
+  const [forVisit] = useState(visitFromAddress);
   const [priceList, setPriceList] = useState<readonly PriceListItem[]>([]);
   const [selected, setSelected] = useState<readonly string[]>([]);
   const [patients, setPatients] = useState<readonly CheckoutPatient[]>([]);
@@ -98,11 +109,19 @@ export function CheckoutPage({ shell }: { shell: PageShell }) {
       setPriceList(await call<readonly PriceListItem[]>(shell, 'price-list'));
       const listed = await call<readonly CheckoutPatient[]>(shell, 'patients');
       setPatients(listed);
-      const first = listed[0];
-      if (first === undefined) return 'This practice has no active patients.';
+      const first = forVisit
+        ? listed.find((entry) => entry.patientRef === forVisit.patientRef)
+        : listed[0];
+      if (first === undefined) {
+        return forVisit
+          ? 'This visit is unavailable for this session.'
+          : 'This practice has no active patients.';
+      }
       setPatientRef(first.patientRef);
       await loadAccount(first.patientRef);
-      return 'Pick the services, then take the simulated card payment.';
+      return forVisit
+        ? `Checkout for the visit of ${first.name}. Pick the services, then take the payment.`
+        : 'Pick the services, then take the simulated card payment.';
     });
     // Runs once: the shell mounts this page with one connection.
   }, []);
@@ -118,6 +137,7 @@ export function CheckoutPage({ shell }: { shell: PageShell }) {
         patientRef,
         offerRefs: selected,
         card,
+        ...(forVisit ? { visitId: forVisit.visitId } : {}),
       });
       settled(result);
       setSelected([]);
@@ -155,7 +175,7 @@ export function CheckoutPage({ shell }: { shell: PageShell }) {
             name="patientRef"
             value={patientRef}
             required
-            disabled={busy}
+            disabled={busy || forVisit !== null}
             onChange={(event) => {
               const next = event.target.value;
               setPatientRef(next);
