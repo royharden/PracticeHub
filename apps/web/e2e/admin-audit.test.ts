@@ -91,7 +91,13 @@ test('capability off refuses filing, on again files, the audit page shows both, 
   await expect(
     entries.filter({ hasText: 'capability-check' }).filter({ hasText: status.actorRef }).first(),
   ).toContainText('deny');
-  await expect(entries.filter({ hasText: 'document-filed' }).first()).toContainText('allow');
+  // Rows are newest first, so this staff member's first filing row is this run's filing.
+  const filing = entries
+    .filter({ hasText: 'document-filed' })
+    .filter({ hasText: status.actorRef })
+    .first();
+  await expect(filing).toContainText('allow');
+  const filed = await filing.getByRole('cell').nth(4).innerText();
   expect(
     await entries.filter({ hasText: 'capability-transition-recorded' }).count(),
   ).toBeGreaterThanOrEqual(2);
@@ -100,9 +106,10 @@ test('capability off refuses filing, on again files, the audit page shows both, 
 
   // Filter by the filed patient: the filing stays, rows about no patient go.
   const patient = admin.getByLabel('Patient');
-  const filed = await patient.locator('option').nth(1).getAttribute('value');
   await patient.selectOption(filed);
-  await expect(entries.filter({ hasText: 'document-filed' }).first()).toBeVisible();
+  await expect(
+    entries.filter({ hasText: 'document-filed' }).filter({ hasText: status.actorRef }).first(),
+  ).toBeVisible();
   await expect(entries.filter({ hasText: 'capability-check' })).toHaveCount(0);
   await admin.getByRole('button', { name: 'Refresh audit trail', exact: true }).focus();
   await admin.keyboard.press('Enter');
