@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { AuditEmitInput } from '../../../modules/audit-evidence/src/audit.js';
 import type { Queryable } from '../../../modules/events/src/store.js';
+import type { AuthSession } from '../../../modules/identity/src/authn.js';
+import { createMessagesHandler } from './messages-http.js';
 import { createMessagesService, type MessagesDependencies } from './messages-service.js';
 
 const tenant = 'northwind-synthetic';
@@ -85,6 +87,45 @@ function harness(at: string, consentStates: readonly string[], timeZone = 'UTC')
     );
   return { send, sendMessage, audits, writes };
 }
+
+describe('messages door', () => {
+  it('refuses a member connection with a 403 and one access audit row, before any thread read', async () => {
+    const statements: string[] = [];
+    const restricted = { current_role: 'practicehub_app', login_role: 'practicehub_app' };
+    const client = {
+      async query(text: string) {
+        statements.push(text);
+        // The tenant runner accepts only the restricted role with every privilege off.
+        return text.includes('pg_catalog.pg_roles')
+          ? {
+              rows: [
+                new Proxy(restricted, {
+                  get: (row, key) =>
+                    Reflect.get(row, key) ?? (key === 'row_security' ? 'on' : false),
+                }),
+              ],
+            }
+          : { rows: [] };
+      },
+      release() {},
+    };
+    const handle = createMessagesHandler({
+      origin: 'http://127.0.0.1:20082',
+      pool: { connect: async () => client },
+      now: () => '2026-12-10T15:00:00Z',
+    });
+    const response = await handle(new Request('http://127.0.0.1:20082/api/messages/threads'), {
+      role: 'member',
+      session: { tenantId: tenant, personId: person } as AuthSession,
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: 'role-refused' } });
+    expect(
+      statements.filter((sql) => /INSERT INTO audit_evidence\.audit_event/.test(sql)),
+    ).toHaveLength(1);
+    expect(statements.some((sql) => sql.includes('comms.thread'))).toBe(false);
+  });
+});
 
 describe('messages send', () => {
   it('sends nothing when consent is withdrawn between queueing and sending', async () => {
