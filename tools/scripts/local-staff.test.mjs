@@ -993,17 +993,17 @@ test('only an administrator first setup that never completed goes on with kept v
 });
 test('with Docker too slow for the port check, only another container on these ports refuses', () => {
   const target = { project: 'ph-x', ports: { db: 20070, sim: 20071, web: 20072 } };
-  const container = (Name, HostPort, running = false) => ({
-    Name,
-    HostConfig: { PortBindings: { '5432/tcp': [{ HostIp: '127.0.0.1', HostPort }] } },
-    NetworkSettings: { Ports: running ? { '5432/tcp': [{ HostPort }] } : { '5432/tcp': null } },
-  });
-  // The target's own kept containers and a neighbour on other ports are not holders.
-  const fine = [container('/ph-x-db', '20070', true), container('/ph-y-db', '20080', true)];
-  assert.equal(foreignPortHolder(fine, target), undefined);
-  // A stopped container of another stack that is set to publish one of the ports is.
-  assert.deepEqual(foreignPortHolder([...fine, container('/other-db', '20071')], target), {
-    name: 'other-db',
+  // The target's own kept containers, a neighbour on other ports and a stopped one are fine.
+  const fine = [
+    'ph-x-db\t127.0.0.1:20070->5432/tcp',
+    'ph-y-db\t127.0.0.1:20080->5432/tcp, 127.0.0.1:20081->9000/tcp',
+    'ph-z-db\t',
+  ];
+  assert.equal(foreignPortHolder(fine.join('\n'), target), undefined);
+  // Another stack's container that publishes one of the ports is the holder.
+  const taken = [...fine, 'other-sim\t127.0.0.1:20090->9001/tcp, 127.0.0.1:20071->9000/tcp'];
+  assert.deepEqual(foreignPortHolder(taken.join('\r\n'), target), {
+    name: 'other-sim',
     port: 20071,
   });
 });
