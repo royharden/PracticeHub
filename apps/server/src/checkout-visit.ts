@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { loadNotes, loadVisit } from '../../../modules/encounters/src/visit-note-store.js';
 import type { Queryable } from '../../../modules/events/src/store.js';
 
 /**
@@ -20,28 +21,22 @@ export function visitCheckoutId(tenantId: string, visitId: string): string {
     .slice(0, 24)}`;
 }
 
-/** The visit's patient and whether its note is signed, or undefined when it is not this tenant's. */
+/**
+ * The visit's patient and whether its note is signed, read through the encounters store, or
+ * undefined when it is not this tenant's. With `lock` the visit row is held for the transaction,
+ * so two payments for one visit run one after the other and the second answers from the records.
+ */
 export async function loadVisitForCheckout(
   exec: Queryable,
   tenantId: string,
   visitId: string,
+  lock: boolean,
 ): Promise<{ readonly patientRef: string; readonly signed: boolean } | undefined> {
-  const result = await exec.query(
-    `SELECT v.person_id,
-            EXISTS (SELECT 1 FROM encounters.visit_note n
-                     WHERE n.tenant_id = v.tenant_id AND n.visit_id = v.visit_id
-                       AND n.amendment_reason IS NULL
-                       AND n.state = 'signed-in-authority') AS signed
-       FROM encounters.visit v
-      WHERE v.tenant_id = $1 AND v.visit_id = $2`,
-    [tenantId, visitId],
-  );
-  const row = result.rows[0];
-  return row === undefined
-    ? undefined
-    : { patientRef: String(row['person_id']), signed: row['signed'] === true };
+  const visit = await loadVisit(exec, tenantId, visitId, lock);
+  if (visit === null) return undefined;
+  const note = (await loadNotes(exec, visit)).find((entry) => entry.amendmentReason === null);
+  return { patientRef: visit.personId, signed: note?.state === 'signed-in-authority' };
 }
-
 /** Of these visits, the ones whose checkout is paid in full and not refunded. */
 export async function loadPaidVisits(
   exec: Queryable,
