@@ -1,9 +1,13 @@
+import { randomUUID } from 'node:crypto';
+
+import type { AuditEmitInput } from '../../../modules/audit-evidence/src/audit.js';
 import { appendAuditRecord } from '../../../modules/events/src/store.js';
 import type { AuthSession } from '../../../modules/identity/src/authn.js';
 import { createTenantTransactionRunner } from '../../../packages/platform/src/tenant-transaction.js';
 import {
   featureError,
   featureJson,
+  type FeatureConnection,
   type FeatureContext,
   type FeatureHandler,
 } from './feature-mounts.js';
@@ -83,22 +87,56 @@ async function route(
   throw new MessagesError('invalid-request', 'Unknown operation or fields');
 }
 
+/** Who may open messages: the front desk only (spec F6). */
+export const messagesRoles: readonly string[] = ['front-desk'];
+
+/** The audit row for a connection that is not a staff door, as the schedule writes it. */
+export function roleRefusal(
+  connection: Pick<FeatureConnection, 'role'> & {
+    readonly session: Pick<AuthSession, 'tenantId' | 'personId'>;
+  },
+  occurredAt: string,
+): AuditEmitInput {
+  return {
+    auditId: `messages-${randomUUID()}`,
+    tenantId: connection.session.tenantId,
+    stream: 'access',
+    action: 'messages-open',
+    actorRef: connection.session.personId,
+    occurredAt,
+    subjectRef: 'messages',
+    decision: 'deny',
+    reason: 'operations',
+    detail: {
+      refusal: 'role-refused',
+      role: /^[a-z-]{1,32}$/.test(connection.role) ? connection.role : 'unknown',
+    },
+    synthetic: true,
+  };
+}
+
 /**
  * The `/api/messages` feature handler. The shell has already refused a wrong origin, a caller
  * with no connection and a POST without its CSRF value. Messages are a staff workspace: a
- * member connection is refused here, as the staff journey refuses a non-staff session.
+ * member or administrator connection is refused here with an audit row.
  */
 export function createMessagesHandler(context: FeatureContext): FeatureHandler {
+  const { transaction } = createTenantTransactionRunner(context.pool);
   const service = createMessagesService({
-    transaction: createTenantTransactionRunner(context.pool).transaction,
+    transaction,
     audit: appendAuditRecord,
     rail: createSimulatedSmsRail(),
     now: context.now,
   });
   return async (request, connection) => {
     try {
-      if (connection.session.principal !== 'staff')
-        throw new MessagesError('refused', 'Staff connection required');
+      // Threads name patients, so only the front-desk door reaches them. The refusal is audited.
+      if (!messagesRoles.includes(connection.role)) {
+        await transaction(connection.session.tenantId, (exec) =>
+          appendAuditRecord(exec, roleRefusal(connection, context.now())),
+        );
+        return featureError('role-refused', 403, 'Messages are for the front desk.');
+      }
       return featureJson(await route(service, request, connection.session));
     } catch (error) {
       // Anything else is an unconfirmed outcome: the shell answers it as unavailable.
