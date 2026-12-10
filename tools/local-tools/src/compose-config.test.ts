@@ -765,8 +765,8 @@ it('admits expanded JSON with no indirect inputs', async () => {
   const f = fixture();
   expect(() => verifyResolvedLaneConfiguration(f.lane, f.configText)).not.toThrow();
   await createLocalCli(f.transport, undefined, undefined, f.options).main(['seed']);
-  // One migration, init 002 and the 30 seeds in localSeedPaths.
-  expect(f.execute).toHaveBeenCalledTimes(32);
+  // One migration, init 002 and the 31 seeds in localSeedPaths.
+  expect(f.execute).toHaveBeenCalledTimes(33);
 });
 it.each([
   String.raw`SELECT 1; \connect foreign`,
