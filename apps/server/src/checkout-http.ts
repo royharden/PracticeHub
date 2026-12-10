@@ -99,6 +99,7 @@ export function createCheckoutRoutes(service: CheckoutService): FeatureHandler {
             patientRef: fields['patientRef'] as string,
             offerRefs: fields['offerRefs'] as readonly string[],
             card: fields['card'] as CheckoutCard,
+            ...(fields['visitId'] === undefined ? {} : { visitId: fields['visitId'] as string }),
           }),
         );
       }

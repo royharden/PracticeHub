@@ -18,6 +18,7 @@ import {
   type CheckoutService,
 } from './checkout-service.js';
 import { minorUnits, paymentJournalFromRows, withinCallerTransaction } from './checkout-store.js';
+import { loadPaidVisits, visitCheckoutId } from './checkout-visit.js';
 
 const tenantId = 'northwind-synthetic';
 const offer: CatalogOfferSnapshot = {
@@ -324,5 +325,29 @@ describe('checkout routes', () => {
       expect(await response.json()).toMatchObject({ error: { code: 'role-refused' } });
     }
     expect(refused).toEqual(['person-1:member', 'person-1:administrator']);
+  });
+});
+
+describe('checkout for a visit', () => {
+  it('gives a visit one checkout id and reads paid from that checkout only', async () => {
+    const paidVisit = `visit-${'a'.repeat(24)}`;
+    const otherVisit = `visit-${'b'.repeat(24)}`;
+    const id = visitCheckoutId(tenantId, paidVisit);
+    expect(id).toMatch(/^checkout-[a-f0-9]{24}$/);
+    expect(visitCheckoutId(tenantId, paidVisit)).toBe(id);
+    expect(visitCheckoutId('riverbend-synthetic', paidVisit)).not.toBe(id);
+    const asked: unknown[] = [];
+    const paid = await loadPaidVisits(
+      {
+        query: (_text, params) => {
+          asked.push(params?.[1]);
+          return Promise.resolve({ rows: [{ checkout_id: id }] });
+        },
+      },
+      tenantId,
+      [paidVisit, otherVisit],
+    );
+    expect(asked).toEqual([[id, visitCheckoutId(tenantId, otherVisit)]]);
+    expect([...paid]).toEqual([paidVisit]);
   });
 });
