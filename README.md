@@ -22,7 +22,7 @@ in this tree today and what is still on a review branch.
 | Schedule                   | Front desk sees a provider's day, books, moves and cancels; a double booking is refused with a reason           | Yes                                         |
 | Administrator matrix       | The administrator switches a capability on, with an audit row for each change and each refusal                  | Yes                                         |
 | Member portal              | A member sees their intake status; another patient's record is refused                                          | View only; filling in the intake is not yet |
-| Administrator switch-off   | Switch a capability off and the matching feature refuses; an audit page lists who did what, when, and outcome   | Not yet                                     |
+| Administrator switch-off   | Switch a capability off and the matching feature refuses; an audit page lists who did what, when, and outcome   | Yes                                         |
 | Visit note                 | The clinician writes, signs and amends a visit note; a signed note cannot be edited                             | Not yet                                     |
 | Checkout                   | Front desk takes a simulated card payment, shows a receipt and the balance, and refunds                         | Not yet                                     |
 | Messages                   | Front desk sends a message through simulated SMS; withdrawn consent or quiet hours sends nothing                | Not yet                                     |
@@ -163,8 +163,12 @@ the background. It takes a few minutes, asks nothing, and then prints the addres
     The front desk also has a door to **Schedule** at `/schedule`.
   - **Second practice front desk** connects to the second synthetic practice, whose pages
     show none of the first practice's records.
-- **Member portal** `/member`. It needs the `ph_member` cookie whose value is in
-  `member-cookie.json` in the runtime directory.
+  - **Administrator** also has a door to **Audit** at `/audit`: who did what, when, and
+    the outcome, newest first, filterable by patient. Only the administrator can open it.
+- **Member portal** `/member/intake`. It needs the `ph_member` cookie whose value is in
+  `member-cookie.json` in the runtime directory. The start command prints `/member`, and
+  the home page links there, but that address answers "not found" until the member
+  feature is merged.
 - **Administrator** `/api/activation-admin/console`. Its cookie and CSRF value are in
   `admin-cookie.json` in the runtime directory.
 
@@ -188,6 +192,8 @@ typing `stop`, and takes the switches `--member`, `--activation-admin`,
 v1 is not finished. At this commit:
 
 - The features marked "Not yet" above are on review branches, not in this tree.
+- The administrator switch-off and the audit page are in this tree on a review of the
+  code and its unit tests. Their browser and database tests have not been run yet.
 - `pnpm demo:start` and `pnpm demo:stop` were run on a port slot on December 5, 2026 by a
   reviewer, and the schedule's database and browser tests passed on another. Neither has
   been run from a clean clone.
