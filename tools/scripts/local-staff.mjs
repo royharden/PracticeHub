@@ -482,25 +482,20 @@ const portCheck = await run(target.tools.python, [
 if (portCheck.status === 3 && /docker is unreachable/.test(portCheck.stdout)) {
   // agent-ports gives Docker 30 seconds, and a busy Docker takes longer to list containers. Its
   // ledger and bind checks did run; the one open question is whether another container
-  // publishes these ports, so ask Docker here under this launcher's own time limit.
+  // publishes these ports, so ask Docker here under this launcher's own time limit. One
+  // listing only: inspecting every container took over seven minutes on a busy machine.
   console.log('The port check could not reach Docker in time; asking Docker directly...');
-  const ids = required(
-    await run(target.tools.docker, ['ps', '-aq', '--no-trunc']),
-    'container inventory for the port check',
-  )
-    .stdout.split(/\s+/)
-    .filter(Boolean);
-  let items = [];
-  if (ids.length) {
-    // A container removed since the listing makes inspect exit 1 with the rest still printed.
-    const inspected = await run(target.tools.docker, ['container', 'inspect', ...ids]);
-    try {
-      items = JSON.parse(inspected.stdout);
-    } catch {
-      fail(`container port inspection failed.\n${inspected.stderr}`);
-    }
-  }
-  const holder = foreignPortHolder(items, target);
+  const listed = required(
+    await run(target.tools.docker, [
+      'ps',
+      '-a',
+      '--no-trunc',
+      '--format',
+      '{{.Names}}\t{{.Ports}}',
+    ]),
+    'container listing for the port check',
+  ).stdout;
+  const holder = foreignPortHolder(listed, target);
   if (holder) fail(`port ${holder.port} is published by another container: ${holder.name}`);
   console.log(`No other container publishes the ports of ph/${target.instance}.`);
 } else required(portCheck, 'live agent-ports check');

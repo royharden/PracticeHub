@@ -17,20 +17,18 @@ function hostPath(path) {
 }
 
 /** The first container, other than this target's own two, that publishes one of the target's
- * host ports, running or not. `items` is `docker container inspect` output. Used when the
- * agent-ports check could not reach Docker within its own short limit and so could not say
- * who holds the ports. Returns `{ name, port }` or undefined. */
-export function foreignPortHolder(items, target) {
-  const own = [`/${target.project}-db`, `/${target.project}-sim`];
-  const claimed = new Set(Object.values(target.ports).map(String));
-  for (const item of items) {
-    if (own.includes(item.Name)) continue;
-    const bindings = [
-      ...Object.values(item.HostConfig?.PortBindings ?? {}),
-      ...Object.values(item.NetworkSettings?.Ports ?? {}),
-    ].flatMap((list) => list ?? []);
-    const hit = bindings.find((binding) => claimed.has(String(binding.HostPort)));
-    if (hit) return { name: item.Name.replace(/^\//, ''), port: Number(hit.HostPort) };
+ * host ports. `listing` is the output of `docker ps -a --format '{{.Names}}\t{{.Ports}}'`,
+ * which shows the published ports of running containers (`127.0.0.1:20070->5432/tcp`). Used
+ * when the agent-ports check could not reach Docker within its own short limit and so could
+ * not say who holds the ports. Returns `{ name, port }` or undefined. */
+export function foreignPortHolder(listing, target) {
+  const own = [`${target.project}-db`, `${target.project}-sim`];
+  const claimed = new Set(Object.values(target.ports).map(Number));
+  for (const line of listing.split(/\r?\n/)) {
+    const [name, ports = ''] = line.split('\t');
+    if (!name || own.includes(name)) continue;
+    for (const [, published] of ports.matchAll(/:(\d+)(?:-\d+)?->/g))
+      if (claimed.has(Number(published))) return { name, port: Number(published) };
   }
   return undefined;
 }
