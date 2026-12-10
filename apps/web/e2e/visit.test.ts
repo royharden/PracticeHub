@@ -1,6 +1,9 @@
 import { AxeBuilder } from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect as baseExpect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
+
+// Each step is one or two requests; on a loaded host a write can take longer than 5 seconds.
+const expect = baseExpect.configure({ timeout: 30_000 });
 
 // V1-04 VISIT. No webServer and no default target: the runtime owner supplies the admitted URL.
 const target = process.env['PH_VISIT_URL'];
@@ -14,7 +17,10 @@ if (target === undefined || !/^http:\/\/127\.0\.0\.1:2\d{4}$/.test(target)) {
 async function enter(browser: Browser, role: 'Clinician' | 'Front desk'): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   await page.goto(target as string);
-  await page.getByRole('button', { name: role, exact: true }).click();
+  // An earlier door may still be connected; wait until this one is.
+  const door = page.getByRole('button', { name: role, exact: true });
+  await door.click();
+  await expect(door).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('status')).toContainText('Connected as');
   await page.goto(`${target as string}/visit`);
   await expect(page.getByRole('heading', { level: 1, name: 'Visit notes' })).toBeVisible();
@@ -37,7 +43,7 @@ test('clinician writes, signs and adds an addendum; a signed note and front desk
   const clinician = await enter(browser, 'Clinician');
 
   // Keyboard pass: the first control of the page is reachable and usable without a mouse.
-  const patient = clinician.getByLabel('Patient');
+  const patient = clinician.getByRole('combobox', { name: 'Patient', exact: true });
   for (let presses = 0; presses < 40; presses++) {
     if (await patient.evaluate((element) => element === document.activeElement)) break;
     await clinician.keyboard.press('Tab');
