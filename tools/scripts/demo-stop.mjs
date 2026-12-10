@@ -53,8 +53,8 @@ if (names.length) {
 
 const { web, db, sim, console: minioConsole } = target.ports;
 // Docker's port proxy lets go of a port a moment after `docker stop` returns, so ask again for
-// up to ten seconds before calling a port open.
-const closeBy = Date.now() + 10_000;
+// up to a minute before calling a port open.
+const closeBy = Date.now() + 60_000;
 for (const port of [web, db, sim, minioConsole]) {
   while (await listening(port)) {
     if (Date.now() > closeBy) fail(`port ${port} is still open.`);

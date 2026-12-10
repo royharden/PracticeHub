@@ -11,7 +11,7 @@ import { connect } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadTarget, readJson, sanitizedEnvironment, verifyPins } from './local-staff/config.mjs';
-import { validateRetainedContainer } from './local-staff/resources.mjs';
+import { foreignPortHolder, validateRetainedContainer } from './local-staff/resources.mjs';
 import {
   checkActivationProofs,
   enrollActivationAdmin,
@@ -19,6 +19,7 @@ import {
   newShellConnections,
   openNewSession,
   readInstanceSettings,
+  continuesFirstSetup,
   requireEmptyDatabase,
   requireSeedOnlyCapabilityEvents,
   seededCapabilityEventIds,
@@ -33,6 +34,7 @@ import {
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const tenantId = 'northwind-synthetic';
 const owner = ['-U', 'practicehub', '-d', 'practicehub'];
+const commandLimitMs = 10 * 60_000;
 const options = process.argv.slice(2);
 const withSigner = options.includes('--wrong-signer');
 // Start the app again on the retained database and object store: no Compose start, no
@@ -81,12 +83,14 @@ function run(command, args, input) {
     let stdout = '';
     let stderr = '';
     let exceeded = false;
+    // Ten minutes per command: on a busy machine one `docker ps` has taken 90 seconds, and the
+    // port check and `compose up` each make several Docker calls.
     const timer = setTimeout(
       () => {
         exceeded = true;
         child.kill();
       },
-      Math.min(120000, deadlineAt ? deadlineAt - Date.now() : 120000),
+      Math.min(commandLimitMs, deadlineAt ? deadlineAt - Date.now() : commandLimitMs),
     );
     const collect = (chunk, stream) => {
       if (stdout.length + stderr.length + chunk.length > 1024 * 1024) {
@@ -470,10 +474,36 @@ try {
 }
 
 // Read-only checks precede even task-owned configuration writes and builds.
-required(
-  await run(target.tools.python, [target.tools.portsScript, 'check', `ph/${target.instance}`]),
-  'live agent-ports check',
-);
+const portCheck = await run(target.tools.python, [
+  target.tools.portsScript,
+  'check',
+  `ph/${target.instance}`,
+]);
+if (portCheck.status === 3 && /docker is unreachable/.test(portCheck.stdout)) {
+  // agent-ports gives Docker 30 seconds, and a busy Docker takes longer to list containers. Its
+  // ledger and bind checks did run; the one open question is whether another container
+  // publishes these ports, so ask Docker here under this launcher's own time limit.
+  console.log('The port check could not reach Docker in time; asking Docker directly...');
+  const ids = required(
+    await run(target.tools.docker, ['ps', '-aq', '--no-trunc']),
+    'container inventory for the port check',
+  )
+    .stdout.split(/\s+/)
+    .filter(Boolean);
+  let items = [];
+  if (ids.length) {
+    // A container removed since the listing makes inspect exit 1 with the rest still printed.
+    const inspected = await run(target.tools.docker, ['container', 'inspect', ...ids]);
+    try {
+      items = JSON.parse(inspected.stdout);
+    } catch {
+      fail(`container port inspection failed.\n${inspected.stderr}`);
+    }
+  }
+  const holder = foreignPortHolder(items, target);
+  if (holder) fail(`port ${holder.port} is published by another container: ${holder.name}`);
+  console.log(`No other container publishes the ports of ph/${target.instance}.`);
+} else required(portCheck, 'live agent-ports check');
 const version = required(
   await run(process.execPath, [target.tools.pnpm, '--version']),
   'installed pnpm',
@@ -544,7 +574,13 @@ async function validateRetainedResources(requirePresent = false) {
     if (requirePresent && names.some((name) => !actual.split(/\r?\n/).includes(name)))
       fail(`expected owned ${kind} missing after startup`);
     const existing = names.filter((n) => actual.split(/\r?\n/).includes(n));
-    if (target.requireFreshStorage && !requirePresent && kind === 'volume' && existing.length)
+    if (
+      target.requireFreshStorage &&
+      !requirePresent &&
+      kind === 'volume' &&
+      existing.length &&
+      !continuesFirstSetup(withAdmin, existsSync(join(target.runtimeDir, 'staff-instance.json')))
+    )
       fail('fresh target already has storage; use --app-only for an existing staff journey');
     for (const name of existing) {
       const item = JSON.parse(
@@ -777,7 +813,7 @@ if (!appOnly) {
       '--no-build',
       '--wait',
       '--wait-timeout',
-      '90',
+      '300',
       '--no-recreate',
       'app-postgres',
       'minio',

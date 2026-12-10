@@ -130,13 +130,14 @@ if (resume) {
   const names = [`${target.project}-db`, `${target.project}-sim`];
   console.log(`Starting the kept PostgreSQL and MinIO containers of ${target.project}...`);
   must(target.tools.docker, ['start', ...names], 'container start');
-  const healthyBy = Date.now() + 90_000;
+  // Generous waits throughout: on a busy machine a single Docker command has taken 90 seconds.
+  const healthyBy = Date.now() + 10 * 60_000;
   for (;;) {
     const states = JSON.parse(
       must(target.tools.docker, ['container', 'inspect', ...names], 'container inspect'),
     ).map((item) => item.State);
     if (states.every((s) => s.Running && (!s.Health || s.Health.Status === 'healthy'))) break;
-    if (Date.now() > healthyBy) fail('the kept containers did not become healthy in 90 seconds.');
+    if (Date.now() > healthyBy) fail('the kept containers did not become healthy in 10 minutes.');
     await sleep(1000);
   }
   console.log('Building...');
@@ -177,7 +178,7 @@ const answers = () =>
     request.once('timeout', () => request.destroy());
     request.once('error', () => resolveProbe(false));
   });
-const readyBy = Date.now() + (resume ? 3 : 15) * 60_000;
+const readyBy = Date.now() + (resume ? 15 : 60) * 60_000;
 while (!(await answers())) {
   if (exited !== null) {
     const tail = readFileSync(logPath, 'utf8').trimEnd().split(/\r?\n/).slice(-30).join('\n');

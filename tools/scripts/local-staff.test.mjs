@@ -21,7 +21,7 @@ import {
   sanitizedEnvironment,
 } from './local-staff/config.mjs';
 import { prepareTarget } from './local-staff/prepare-target.mjs';
-import { validateRetainedContainer } from './local-staff/resources.mjs';
+import { foreignPortHolder, validateRetainedContainer } from './local-staff/resources.mjs';
 import {
   adminSessionInsertSql,
   enrollActivationAdmin,
@@ -30,6 +30,7 @@ import {
   newShellConnections,
   openNewSession,
   readInstanceSettings,
+  continuesFirstSetup,
   requireEmptyDatabase,
   requireSeedOnlyCapabilityEvents,
   seededCapabilityEventIds,
@@ -393,7 +394,7 @@ test('root launcher refuses missing/invalid config before any build or Docker in
       cwd: process.cwd(),
       env: { SystemRoot: process.env.SystemRoot },
       encoding: 'utf8',
-      timeout: 3000,
+      timeout: 30000,
     });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /local:staff stopped:/);
@@ -534,7 +535,7 @@ test('root launcher refuses --app-only with --install before any effect', () => 
       cwd: process.cwd(),
       env: { SystemRoot: process.env.SystemRoot },
       encoding: 'utf8',
-      timeout: 3000,
+      timeout: 30000,
     },
   );
   assert.equal(result.status, 1);
@@ -551,7 +552,7 @@ test('--pilot is accepted and changes nothing', () => {
         cwd: process.cwd(),
         env: { SystemRoot: process.env.SystemRoot },
         encoding: 'utf8',
-        timeout: 3000,
+        timeout: 30000,
       },
     );
   const plain = launch([]);
@@ -627,7 +628,7 @@ test('root launcher refuses --new-session without --app-only before any effect',
       cwd: process.cwd(),
       env: { SystemRoot: process.env.SystemRoot },
       encoding: 'utf8',
-      timeout: 3000,
+      timeout: 30000,
     },
   );
   assert.equal(result.status, 1);
@@ -982,6 +983,29 @@ test('a fresh --activation-admin setup accepts only an empty database and reads,
     assert.match(sql, /^SELECT count\(\*\) FROM /);
     assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\b/i);
   }
+});
+test('only an administrator first setup that never completed goes on with kept volumes', () => {
+  assert.equal(continuesFirstSetup(true, false), true);
+  // A completed setup resumes with --app-only; a plain staff setup has no empty-database check.
+  assert.equal(continuesFirstSetup(true, true), false);
+  assert.equal(continuesFirstSetup(false, false), false);
+  assert.equal(continuesFirstSetup(false, true), false);
+});
+test('with Docker too slow for the port check, only another container on these ports refuses', () => {
+  const target = { project: 'ph-x', ports: { db: 20070, sim: 20071, web: 20072 } };
+  const container = (Name, HostPort, running = false) => ({
+    Name,
+    HostConfig: { PortBindings: { '5432/tcp': [{ HostIp: '127.0.0.1', HostPort }] } },
+    NetworkSettings: { Ports: running ? { '5432/tcp': [{ HostPort }] } : { '5432/tcp': null } },
+  });
+  // The target's own kept containers and a neighbour on other ports are not holders.
+  const fine = [container('/ph-x-db', '20070', true), container('/ph-y-db', '20080', true)];
+  assert.equal(foreignPortHolder(fine, target), undefined);
+  // A stopped container of another stack that is set to publish one of the ports is.
+  assert.deepEqual(foreignPortHolder([...fine, container('/other-db', '20071')], target), {
+    name: 'other-db',
+    port: 20071,
+  });
 });
 test('a fresh setup refuses to reseed over a capability event the seeds did not write', async () => {
   const seeded = seededCapabilityEventIds(

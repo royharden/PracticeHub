@@ -2,7 +2,7 @@ import process from 'node:process';
 import { setTimeout, clearTimeout } from 'node:timers';
 
 // Fabricated, nonfunctional sentinel only. No app imports, descendants or listeners.
-const timer = setTimeout(() => process.exit(1), 8000);
+const timer = setTimeout(() => process.exit(1), 30000);
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 const value = JSON.parse(chunks.join(''));
