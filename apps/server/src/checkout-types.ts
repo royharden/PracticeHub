@@ -20,6 +20,12 @@ export interface CheckoutPatient {
   readonly name: string;
 }
 
+export interface CheckoutVisit {
+  readonly visitId: string;
+  readonly patientRef: string;
+  readonly signed: boolean;
+}
+
 export interface CheckoutReceipt {
   readonly checkoutId: string;
   readonly patientRef: string;

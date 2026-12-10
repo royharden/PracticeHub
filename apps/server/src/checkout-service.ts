@@ -69,6 +69,7 @@ import {
   type CheckoutReceipt,
   type CheckoutRefundRequest,
   type CheckoutResult,
+  type CheckoutVisit,
   type PriceListItem,
 } from './checkout-types.js';
 
@@ -92,6 +93,8 @@ export interface CheckoutCaller {
 export interface CheckoutService {
   priceList(caller: CheckoutCaller): Promise<readonly PriceListItem[]>;
   patients(caller: CheckoutCaller): Promise<readonly CheckoutPatient[]>;
+  /** The patient of a visit and whether it can be paid for; the page never trusts its address. */
+  visit(caller: CheckoutCaller, request: { readonly visitId: string }): Promise<CheckoutVisit>;
   account(
     caller: CheckoutCaller,
     request: { readonly patientRef: string },
@@ -420,6 +423,25 @@ export function createCheckoutService(deps: CheckoutDependencies): CheckoutServi
       });
     },
 
+    async visit(caller, request) {
+      if (!validVisitRef(request.visitId)) {
+        throw new CheckoutError('invalid-request', 'Invalid visit reference');
+      }
+      return run(caller, async (scope) => {
+        allowed(scope);
+        const found = await loadVisitForCheckout(
+          scope.exec,
+          scope.tenantId,
+          request.visitId,
+          false,
+        );
+        if (found === undefined) {
+          throw new CheckoutError('not-found', 'Visit unavailable in this staff scope');
+        }
+        return { visitId: request.visitId, patientRef: found.patientRef, signed: found.signed };
+      });
+    },
+
     async account(caller, request) {
       if (!ref(request.patientRef)) {
         throw new CheckoutError('invalid-request', 'Invalid patient reference');
@@ -473,6 +495,18 @@ export function createCheckoutService(deps: CheckoutDependencies): CheckoutServi
                 .digest('hex')
                 .slice(0, 24)}`
             : visitCheckoutId(scope.tenantId, request.visitId);
+        // The visit row is locked first, so a second payment for it waits and then repeats.
+        const visit =
+          request.visitId === undefined
+            ? undefined
+            : await loadVisitForCheckout(scope.exec, scope.tenantId, request.visitId, true);
+        if (
+          request.visitId !== undefined &&
+          (visit === undefined || visit.patientRef !== request.patientRef)
+        ) {
+          allowed(scope);
+          throw new CheckoutError('not-found', 'Visit unavailable in this staff scope');
+        }
         const prior = await loadCheckoutOrders(scope.exec, scope.tenantId, checkoutId);
         if (prior.length > 0) {
           // A repeat of a payment that committed: answer from the records, charge nothing.
@@ -490,16 +524,9 @@ export function createCheckoutService(deps: CheckoutDependencies): CheckoutServi
           allowed(scope);
           throw new CheckoutError('not-found', 'Patient unavailable in this staff scope');
         }
-        if (request.visitId !== undefined) {
-          const visit = await loadVisitForCheckout(scope.exec, scope.tenantId, request.visitId);
-          if (visit === undefined || visit.patientRef !== request.patientRef) {
-            allowed(scope);
-            throw new CheckoutError('not-found', 'Visit unavailable in this staff scope');
-          }
-          if (!visit.signed) {
-            allowed(scope);
-            throw new CheckoutError('refused', 'A visit is paid for after its note is signed');
-          }
+        if (visit !== undefined && !visit.signed) {
+          allowed(scope);
+          throw new CheckoutError('refused', 'A visit is paid for after its note is signed');
         }
         const priceList = await loadOffers(scope.exec, scope.tenantId, checkoutCurrency, scope.at);
         const offers = offerRefs.map((offerRef) => {

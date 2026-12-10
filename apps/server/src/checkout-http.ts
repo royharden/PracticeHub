@@ -75,6 +75,9 @@ export function createCheckoutRoutes(service: CheckoutService): FeatureHandler {
       if (request.method === 'GET') {
         if (route === 'price-list') return featureJson(await service.priceList(caller));
         if (route === 'patients') return featureJson(await service.patients(caller));
+        if (route.startsWith('visit/')) {
+          return featureJson(await service.visit(caller, { visitId: route.slice(6) }));
+        }
         return featureError('not-found', 404, 'Route unavailable.');
       }
       let body: unknown;

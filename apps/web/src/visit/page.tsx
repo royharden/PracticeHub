@@ -198,9 +198,7 @@ export function VisitApp({ api }: { api: VisitApi }) {
           </button>
           {visit.status === 'signed' ? (
             <p>
-              <a href={`/checkout?visit=${visit.visitId}&patient=${visit.personId}`}>
-                Take payment for this visit
-              </a>
+              <a href={`/checkout?visit=${visit.visitId}`}>Take payment for this visit</a>
             </p>
           ) : null}
           {visit.status === 'signed' || visit.status === 'paid' ? (

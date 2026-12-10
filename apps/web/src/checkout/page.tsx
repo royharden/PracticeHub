@@ -9,6 +9,7 @@ import type {
   CheckoutPatient,
   CheckoutReceipt,
   CheckoutResult,
+  CheckoutVisit,
   PriceListItem,
 } from '../../../server/src/checkout-types.js';
 import type { MountPage, PageShell } from '../home/page-contract.js';
@@ -42,14 +43,10 @@ async function call<T>(shell: PageShell, route: string, body?: unknown): Promise
   return value;
 }
 
-/** `/checkout?visit=<id>&patient=<ref>`: the signed visit this payment is for (B-10b). */
-function visitFromAddress(): { readonly visitId: string; readonly patientRef: string } | null {
-  const query = new URLSearchParams(window.location.search);
-  const visitId = query.get('visit');
-  const patientRef = query.get('patient');
-  return visitId !== null && /^visit-[a-f0-9]{24}$/.test(visitId) && patientRef !== null
-    ? { visitId, patientRef }
-    : null;
+/** `/checkout?visit=<id>`: the visit this payment is for (B-10b). The server names its patient. */
+function visitFromAddress(): string | null {
+  const visitId = new URLSearchParams(window.location.search).get('visit');
+  return visitId !== null && /^visit-[a-f0-9]{24}$/.test(visitId) ? visitId : null;
 }
 
 export function CheckoutPage({ shell }: { shell: PageShell }) {
@@ -109,8 +106,13 @@ export function CheckoutPage({ shell }: { shell: PageShell }) {
       setPriceList(await call<readonly PriceListItem[]>(shell, 'price-list'));
       const listed = await call<readonly CheckoutPatient[]>(shell, 'patients');
       setPatients(listed);
-      const first = forVisit
-        ? listed.find((entry) => entry.patientRef === forVisit.patientRef)
+      const visit = forVisit ? await call<CheckoutVisit>(shell, `visit/${forVisit}`) : null;
+      if (visit && !visit.signed) {
+        setPatientRef('');
+        return 'This visit can be paid for after its note is signed.';
+      }
+      const first = visit
+        ? listed.find((entry) => entry.patientRef === visit.patientRef)
         : listed[0];
       if (first === undefined) {
         return forVisit
@@ -137,7 +139,7 @@ export function CheckoutPage({ shell }: { shell: PageShell }) {
         patientRef,
         offerRefs: selected,
         card,
-        ...(forVisit ? { visitId: forVisit.visitId } : {}),
+        ...(forVisit ? { visitId: forVisit } : {}),
       });
       settled(result);
       setSelected([]);
