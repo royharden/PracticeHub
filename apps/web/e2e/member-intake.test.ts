@@ -41,7 +41,7 @@ test('a member sends their own intake, sees its status, and the front desk sees 
   expect([refused.status(), await refused.text()]).toEqual([403, '']);
 
   // Front desk: the work item opened for that intake is in the staff queue, on the page.
-  await page.goto(target);
+  await page.goto(`${target}/front-desk`);
   await page.getByRole('button', { name: 'Connect synthetic staff session', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('session connected');
   const queued = await page.evaluate(async (subject) => {
