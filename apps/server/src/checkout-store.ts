@@ -79,6 +79,31 @@ export async function loadOffers(
   }));
 }
 
+/** Active patients of the tenant, or the one named; the same read the visit page lists from. */
+export async function loadPatients(
+  exec: Queryable,
+  tenantId: string,
+  patientRef: string | null,
+): Promise<readonly { readonly patientRef: string; readonly name: string }[]> {
+  const result = await exec.query(
+    `SELECT DISTINCT ON (r.person_id) r.person_id, n.given_name, n.family_name
+       FROM identity.patient_record r
+       LEFT JOIN identity.person_name n ON n.tenant_id = r.tenant_id
+        AND n.person_id = r.person_id AND n.name_kind = 'legal'
+      WHERE r.tenant_id = $1 AND r.status = 'active' AND ($2::text IS NULL OR r.person_id = $2)
+      ORDER BY r.person_id, n.revision DESC
+      LIMIT 200`,
+    [tenantId, patientRef],
+  );
+  return result.rows.map((row) => ({
+    patientRef: String(row['person_id']),
+    name:
+      row['family_name'] == null
+        ? String(row['person_id'])
+        : `${String(row['given_name'])} ${String(row['family_name'])}`,
+  }));
+}
+
 export interface CheckoutOrderRow {
   readonly orderId: string;
   readonly patientRef: string;
@@ -207,8 +232,13 @@ export function paymentJournalFromRows(
     journalId: String(header['journal_id']),
     correlationId: String(header['correlation_id']),
     idempotencyKey: String(header['idempotency_key']),
-    processorEffectRef: String(header['processor_effect_ref']),
-    externalReceiptRef: String(header['external_receipt_ref']),
+    // NULL reads back as an omitted key, as it was posted; "null" would change the receipt hash.
+    ...(header['processor_effect_ref'] == null
+      ? {}
+      : { processorEffectRef: String(header['processor_effect_ref']) }),
+    ...(header['external_receipt_ref'] == null
+      ? {}
+      : { externalReceiptRef: String(header['external_receipt_ref']) }),
     lines: lines.map((line) => ({
       accountRef: String(line['account_ref']),
       side: line['side'] === 'debit' ? ('debit' as const) : ('credit' as const),

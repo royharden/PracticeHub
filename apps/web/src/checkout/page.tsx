@@ -6,6 +6,7 @@ import type {
   CheckoutAccount,
   CheckoutBalance,
   CheckoutCard,
+  CheckoutPatient,
   CheckoutReceipt,
   CheckoutResult,
   PriceListItem,
@@ -41,12 +42,11 @@ async function call<T>(shell: PageShell, route: string, body?: unknown): Promise
   return value;
 }
 
-const defaultPatient = 'np-alex-rivera';
-
 export function CheckoutPage({ shell }: { shell: PageShell }) {
   const [priceList, setPriceList] = useState<readonly PriceListItem[]>([]);
   const [selected, setSelected] = useState<readonly string[]>([]);
-  const [patientRef, setPatientRef] = useState(defaultPatient);
+  const [patients, setPatients] = useState<readonly CheckoutPatient[]>([]);
+  const [patientRef, setPatientRef] = useState('');
   const [card, setCard] = useState<CheckoutCard>('sim-card-approve');
   const [receipts, setReceipts] = useState<readonly CheckoutReceipt[]>([]);
   const [balance, setBalance] = useState<CheckoutBalance>();
@@ -96,7 +96,12 @@ export function CheckoutPage({ shell }: { shell: PageShell }) {
   useEffect(() => {
     void act(async () => {
       setPriceList(await call<readonly PriceListItem[]>(shell, 'price-list'));
-      await loadAccount(defaultPatient);
+      const listed = await call<readonly CheckoutPatient[]>(shell, 'patients');
+      setPatients(listed);
+      const first = listed[0];
+      if (first === undefined) return 'This practice has no active patients.';
+      setPatientRef(first.patientRef);
+      await loadAccount(first.patientRef);
       return 'Pick the services, then take the simulated card payment.';
     });
     // Runs once: the shell mounts this page with one connection.
@@ -145,22 +150,27 @@ export function CheckoutPage({ shell }: { shell: PageShell }) {
       <form onSubmit={pay} aria-labelledby="checkout-pay-title">
         <h2 id="checkout-pay-title">Take a payment</h2>
         <label>
-          Patient reference
-          <input
+          Patient
+          <select
             name="patientRef"
             value={patientRef}
-            autoComplete="off"
             required
-            maxLength={80}
-            pattern="[a-z0-9][a-z0-9:._\-]*"
-            onChange={(event) => setPatientRef(event.target.value)}
-            onBlur={() => {
+            disabled={busy}
+            onChange={(event) => {
+              const next = event.target.value;
+              setPatientRef(next);
               void act(async () => {
-                await loadAccount(patientRef);
-                return `Showing receipts for ${patientRef}.`;
+                await loadAccount(next);
+                return `Showing receipts for ${patients.find((entry) => entry.patientRef === next)?.name ?? next}.`;
               });
             }}
-          />
+          >
+            {patients.map((entry) => (
+              <option key={entry.patientRef} value={entry.patientRef}>
+                {entry.name}
+              </option>
+            ))}
+          </select>
         </label>
         <fieldset>
           <legend>Price list</legend>
@@ -201,7 +211,7 @@ export function CheckoutPage({ shell }: { shell: PageShell }) {
             <option value="sim-card-decline">Simulated card — declines</option>
           </select>
         </label>
-        <button type="submit" disabled={busy || selected.length === 0}>
+        <button type="submit" disabled={busy || selected.length === 0 || patientRef === ''}>
           Take payment
         </button>
       </form>
@@ -224,7 +234,7 @@ export function CheckoutPage({ shell }: { shell: PageShell }) {
               <table>
                 <caption>
                   Receipt {receipt.checkoutId} · {receipt.status === 'paid' ? 'Paid' : 'Refunded'} ·{' '}
-                  {receipt.paidAt}
+                  {receipt.paidAt.replace('T', ' ').replace('Z', ' UTC')}
                 </caption>
                 <thead>
                   <tr>

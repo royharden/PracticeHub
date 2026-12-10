@@ -14,6 +14,12 @@ export interface PriceListItem {
   readonly currency: string;
 }
 
+/** An active patient of the connected practice, as the page's patient list shows it. */
+export interface CheckoutPatient {
+  readonly patientRef: string;
+  readonly name: string;
+}
+
 export interface CheckoutReceipt {
   readonly checkoutId: string;
   readonly patientRef: string;
