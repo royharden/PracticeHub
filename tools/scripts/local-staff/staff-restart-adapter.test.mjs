@@ -423,12 +423,13 @@ test('post-ready stdout stderr and unknown-tree failures publicly stay incomplet
 
 test(
   'inert stdin/stdout two-generation composition: test owner only, not OS tree qualification',
-  { timeout: 15000 },
+  // Limits sized for a busy machine, where starting one Node process has taken over 4 seconds.
+  { timeout: 90000 },
   async (t) => {
     const observations = [];
     const owner = {
       kind: 'finite-process-tree-owner',
-      deadlineMs: 7000,
+      deadlineMs: 30000,
       launch(spec, events) {
         const child = spawn(spec.executable, [spec.entry], {
           cwd: spec.cwd,
@@ -479,8 +480,8 @@ test(
       ...base(),
       env: { SystemRoot: process.env.SystemRoot ?? '' },
       owner,
-      readinessMs: 4000,
-      closeMs: 1000,
+      readinessMs: 20000,
+      closeMs: 5000,
     });
     t.after(async () => {
       for (const r of a.snapshot().owned) await a.stop(r.token);
