@@ -230,7 +230,14 @@ const schedule: Slot = {
 const visit: Slot = null;
 
 // V1-05 CHECKOUT (DL5). Suggested prefix /api/checkout.
-const checkout: Slot = null;
+const checkout: Slot = {
+  feature: 'checkout',
+  label: 'Checkout',
+  doors: ['front-desk'],
+  prefix: '/api/checkout',
+  page: 'checkout',
+  handler: async (context) => (await import('./checkout-http.js')).createCheckoutHandler(context),
+};
 
 // V1-06 MESSAGES (DL6). Suggested prefix /api/messages.
 const messages: Slot = null;
