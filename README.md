@@ -1,30 +1,59 @@
 # PracticeHub
 
-PracticeHub is a multi-tenant platform for running a medical practice: clinical care,
-revenue cycle and office operations behind one set of typed contracts, tenant isolation
-and an audit trail. It is built as a modular monolith. Each module owns its schema and
-row-level tenancy, vendor SDKs stay behind adapters, and every capability is activated
-per tenant through a recorded capability state rather than switched on globally.
+PracticeHub v1 is **one working day at a small medical practice, running entirely on one
+PC with made-up people.** One command starts it. A browser then shows a home page with a
+door for each role: front desk, clinician, member, administrator, and the front desk of a
+second practice that must see none of the first one's records. Signatures, text messages
+and card payments go to simulators on the same PC. Nothing leaves it.
 
 Everything here runs on synthetic data. No real patient data, vendor account or
 production deployment is involved.
+
+## What v1 does
+
+The goal is to walk a made-up patient from sign-up to a paid visit. The table says what is
+in this tree today and what is still on a review branch.
+
+| Feature                    | What a user can do                                                                                             | In this tree                                |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Start and stop             | `pnpm demo:start` starts everything from empty and prints the addresses; `pnpm demo:stop` closes it; data stays | Yes                                         |
+| Home page                  | Pick a door at `/`; the header shows which practice and which person you are                                    | Yes                                         |
+| Intake and filing          | Front desk records consent and an intake, files the document, requests a simulated signature, reads the queue   | Yes                                         |
+| Schedule                   | Front desk sees a provider's day, books, moves and cancels; a double booking is refused with a reason           | Yes                                         |
+| Administrator matrix       | The administrator switches a capability on, with an audit row for each change and each refusal                  | Yes                                         |
+| Member portal              | A member sees their intake status; another patient's record is refused                                          | View only; filling in the intake is not yet |
+| Administrator switch-off   | Switch a capability off and the matching feature refuses; an audit page lists who did what, when, and outcome   | Yes                                         |
+| Visit note                 | The clinician writes, signs and amends a visit note; a signed note cannot be edited                             | Not yet                                     |
+| Checkout                   | Front desk takes a simulated card payment, shows a receipt and the balance, and refunds                         | Not yet                                     |
+| Messages                   | Front desk sends a message through simulated SMS; withdrawn consent or quiet hours sends nothing                | Not yet                                     |
+| One joined day             | Booking sends a reminder and shows in the portal; the visit opens from the booking; a signed note is checked out | Not yet                                     |
+| Two practices, no leaks    | The second practice sees an empty page everywhere                                                               | For intake, filing and schedule             |
+
+Out of v1 and not worked on: telehealth, voice, insurance billing, labs, e-prescribing,
+AI features, hosting and anything that needs a real vendor or real patient data. That
+code stays in the tree and keeps compiling, but no user can reach it from the app.
 
 ## What is in the repository
 
 | Path                      | Contents                                                                                                                                                                                                                  |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `modules/`                | 63 domain modules, among them scheduling, encounters, documents, consent, identity, portal intake, labs, e-prescribing, RCM, payments ledger, comms, voice, telehealth, migration and a set of simulated rehearsal suites |
-| `apps/server`, `apps/web` | The staff HTTP server and the React staff page                                                                                                                                                                            |
+| `apps/server`, `apps/web` | The app's HTTP server and its pages: home, front desk, schedule, member portal, administrator console. A feature is added by one entry in `apps/server/src/feature-mounts.ts`                                            |
 | `packages/`               | Shared contracts, the platform runtime (including the tenant transaction runner) and the test kit                                                                                                                         |
 | `adapters/`               | Vendor adapters: Athena, Twilio and a second CPaaS rail (`cpaas-b`, against its simulator), Medplum, MinIO, Stripe                                                                                                        |
 | `sims/`                   | Local simulators for e-signature, fax, identity proofing, Stripe, Twilio voice and Synthea                                                                                                                                |
 | `tools/`                  | Build orchestration, local database tooling and validators                                                                                                                                                                |
 | `infra/`                  | Docker Compose topology, migrations and synthetic seeds                                                                                                                                                                   |
 
-## The staff journey
+## How it is built
 
-The newest slice is an end-to-end workflow for a practice staff member on the synthetic
-tenant `northwind-synthetic`:
+PracticeHub is a modular monolith. Each module owns its schema and row-level tenancy,
+vendor SDKs stay behind adapters, and every capability is activated per practice through
+a recorded capability state rather than switched on globally. Of the 63 modules, v1 puts a
+handful behind a route and a page; the rest are libraries with their own tests.
+
+The first feature built this way, and the pattern for the others, is the front-desk
+workflow on the synthetic tenant `northwind-synthetic`:
 
 1. Record collection consent and submit a patient intake from the staff page.
 2. File the resulting document. Filing refuses a document that carries none of the
@@ -85,8 +114,8 @@ a short path; package-scoped `pnpm --filter` runs are not affected.
 
 ## Run
 
-`pnpm demo:start` starts the staff workspace, the member portal and the administrator
-console together on synthetic data, on loopback only. `pnpm demo:stop` closes them.
+`pnpm demo:start` starts the home page, the member portal and the administrator console
+together on synthetic data, on loopback only. `pnpm demo:stop` closes them.
 
 **Host prerequisites (Windows, PowerShell).** Git, Node 24.18.0, pnpm 11.9.0, Python 3.8+
 and Docker Desktop running Linux containers, with `node`, `pnpm`, `python.exe`,
@@ -125,11 +154,21 @@ The first start claims the slot (or reuses the claim named by `instance`), build
 PostgreSQL and MinIO, applies the migrations and synthetic seeds, and starts the app in
 the background. It takes a few minutes, asks nothing, and then prints the addresses:
 
-- **Staff workspace** `http://127.0.0.1:<web port>/`. Choose **Connect synthetic staff
-  session**, check **Collection consent recorded**, then **Submit intake**, **File
-  document** and **Request simulated signature**. The signature has no legal effect.
+- **Home page** `http://127.0.0.1:<web port>/`. Choose a door to connect as that role; the
+  header then shows the practice and the person. A browser holds one connection at a time,
+  the last door chosen.
+  - **Front desk** opens the staff workspace at `/front-desk`: choose **Connect synthetic
+    staff session**, check **Collection consent recorded**, then **Submit intake**, **File
+    document** and **Request simulated signature**. The signature has no legal effect.
+    The front desk also has a door to **Schedule** at `/schedule`.
+  - **Second practice front desk** connects to the second synthetic practice, whose pages
+    show none of the first practice's records.
+  - **Administrator** also has a door to **Audit** at `/audit`: who did what, when, and
+    the outcome, newest first, filterable by patient. Only the administrator can open it.
 - **Member portal** `/member/intake`. It needs the `ph_member` cookie whose value is in
-  `member-cookie.json` in the runtime directory.
+  `member-cookie.json` in the runtime directory. The start command prints `/member`, and
+  the home page links there, but that address answers "not found" until the member
+  feature is merged.
 - **Administrator** `/api/activation-admin/console`. Its cookie and CSRF value are in
   `admin-cookie.json` in the runtime directory.
 
@@ -149,6 +188,21 @@ typing `stop`, and takes the switches `--member`, `--activation-admin`,
 `--journey-activation`, `--app-only`, `--new-session` and `--wrong-signer`.
 
 ## Status and limits
+
+v1 is not finished. At this commit:
+
+- The features marked "Not yet" above are on review branches, not in this tree.
+- The administrator switch-off and the audit page are in this tree on a review of the
+  code and its unit tests. Their browser and database tests have not been run yet.
+- `pnpm demo:start` and `pnpm demo:stop` were run on a port slot on December 5, 2026 by a
+  reviewer, and the schedule's database and browser tests passed on another. Neither has
+  been run from a clean clone.
+- There is no single browser test that walks the whole day, and no scripted clean-clone
+  walkthrough in this tree yet.
+- It runs on one Windows PC, on loopback, in Chromium. Nothing else has been tried.
+
+The limits that apply to any use of this tree are at the end of the list below. The dated
+entries before them record earlier checks of the front-desk workflow, kept as written.
 
 - On November 30, 2026, an independent operator followed the then-current Windows quickstart from
   clean candidate `f3dcc0133aca45002c985610d6aeb4571c39e679`. The primary fixture `ph/staff-c64dccb0974e` had
