@@ -23,7 +23,7 @@ import type {
 import { TrustedPortalAuthorizationAdapter } from '../../../modules/portal-intake/src/proxy-intake-view.js';
 import { renderSyntheticPortalPage } from '../../web/src/portal-intake/portal-intake-view.js';
 
-interface MemberHttpOptions {
+export interface MemberHttpOptions {
   origin: string;
   // Authenticate the opaque member cookie in the host's own member session store.
   authenticateMember(cookie: string): Promise<{ tenantId: string; sessionId: string } | null>;
@@ -61,7 +61,11 @@ const currentAuthoritySql = `SELECT latest.* FROM (
  FROM identity.authority_record WHERE tenant_id=$1 ORDER BY authority_id,version DESC
 ) latest WHERE "granteePersonId"=$2 AND "subjectPersonId"=$3 AND synthetic=true`;
 
-function response(status: number, html?: string) {
+export function portalResponse(
+  status: number,
+  html?: string,
+  extra: Record<string, string> = {},
+): Response {
   return new Response(html ?? null, {
     status,
     headers: {
@@ -70,8 +74,91 @@ function response(status: number, html?: string) {
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
       'content-type': 'text/html; charset=utf-8',
+      ...extra,
     },
   });
+}
+const response = portalResponse;
+
+/** True when the request did not come to, and from, the configured loopback origin. */
+export function foreignOrigin(request: Request, expected: string): boolean {
+  const host = request.headers.get('host');
+  const source = request.headers.get('origin');
+  return (
+    new URL(request.url).origin !== expected ||
+    (host !== null && host !== new URL(expected).host) ||
+    (source !== null && source !== expected) ||
+    ['same-site', 'cross-site'].includes(request.headers.get('sec-fetch-site') ?? '')
+  );
+}
+
+/** The single well-formed `ph_member` cookie value, or null. */
+export function memberCookieValue(request: Request): string | null {
+  const cookies = (request.headers.get('cookie') ?? '')
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part.startsWith('ph_member='));
+  const cookie = cookies[0]?.slice('ph_member='.length);
+  return cookies.length === 1 && cookie && /^[A-Za-z0-9_-]{1,256}$/.test(cookie) ? cookie : null;
+}
+
+/**
+ * The member's session from its database row, inside the caller's tenant transaction: an active,
+ * synthetic portal session or null. Locks the row so eligibility is stable through the shared
+ * loader's activity update.
+ */
+export async function loadPortalSession(
+  exec: Queryable,
+  member: { tenantId: string; sessionId: string },
+  now: () => string,
+): Promise<{ session: AuthSession; at: string } | null> {
+  const eligibility = await exec.query(
+    `SELECT principal, synthetic FROM identity.auth_session
+     WHERE tenant_id=$1 AND session_id=$2 FOR NO KEY UPDATE`,
+    [member.tenantId, member.sessionId],
+  );
+  if (
+    eligibility.rows.length !== 1 ||
+    eligibility.rows[0]?.principal !== 'portal' ||
+    eligibility.rows[0].synthetic !== true
+  )
+    return null;
+  const at = now();
+  const session = await createAuthSessionLoader({
+    tenantForSession: () => member.tenantId,
+    now: () => at,
+    transaction: (_tenant, operation) => operation(exec),
+  })(member.sessionId);
+  if (!session || session.principal !== 'portal' || !session.synthetic) return null;
+  return { session, at };
+}
+
+/**
+ * A capability check threw, so the request's transaction rolled back. Record the decision in a
+ * transaction of its own and answer 403 only after it commits (as the staff journey does); if it
+ * cannot be recorded, the answer is 500.
+ */
+export async function capabilityRefusal(
+  transaction: MemberHttpOptions['transaction'],
+  signedIn: { tenantId: string; actorRef: string; at: string },
+  error: CapabilityDeniedError,
+): Promise<Response> {
+  const { tenantId, actorRef, at } = signedIn;
+  try {
+    await transaction(tenantId, (exec) =>
+      appendAuditRecord(
+        exec,
+        auditInputForAuthorityDecision(error.decision, {
+          auditId: 'deny-' + randomUUID(),
+          actorRef,
+          occurredAt: at,
+        }),
+      ),
+    );
+  } catch {
+    return portalResponse(500);
+  }
+  return portalResponse(403);
 }
 
 /**
@@ -97,15 +184,7 @@ export function createSyntheticPortalIntakeHttp(options: MemberHttpOptions) {
     const url = new URL(request.url);
     if (url.pathname !== '/member/intake') return response(404);
     if (request.method !== 'GET') return response(405);
-    const host = request.headers.get('host');
-    const source = request.headers.get('origin');
-    if (
-      url.origin !== options.origin ||
-      (host !== null && host !== origin.host) ||
-      (source !== null && source !== options.origin) ||
-      ['same-site', 'cross-site'].includes(request.headers.get('sec-fetch-site') ?? '')
-    )
-      return response(403);
+    if (foreignOrigin(request, options.origin)) return response(403);
     const patientRef = url.searchParams.get('patient'),
       intakeRef = url.searchParams.get('intake');
     if (
@@ -115,38 +194,17 @@ export function createSyntheticPortalIntakeHttp(options: MemberHttpOptions) {
       ![patientRef, intakeRef].every((id) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(id))
     )
       return response(400);
-    const cookies = (request.headers.get('cookie') ?? '')
-      .split(';')
-      .map((part) => part.trim())
-      .filter((part) => part.startsWith('ph_member='));
-    const cookie = cookies[0]?.slice('ph_member='.length);
-    if (cookies.length !== 1 || !cookie || !/^[A-Za-z0-9_-]{1,256}$/.test(cookie))
-      return response(401);
+    const cookie = memberCookieValue(request);
+    if (!cookie) return response(401);
     // Set once the portal session is proven, for the capability refusal recorded in the catch.
     let signedIn: { tenantId: string; actorRef: string; at: string } | undefined;
     try {
       const member = await options.authenticateMember(cookie);
       if (!member) return response(401);
       return await options.transaction(member.tenantId, async (exec) => {
-        // Keep eligibility stable through the shared loader's activity update.
-        const eligibility = await exec.query(
-          `SELECT principal, synthetic FROM identity.auth_session
-           WHERE tenant_id=$1 AND session_id=$2 FOR NO KEY UPDATE`,
-          [member.tenantId, member.sessionId],
-        );
-        if (
-          eligibility.rows.length !== 1 ||
-          eligibility.rows[0]?.principal !== 'portal' ||
-          eligibility.rows[0].synthetic !== true
-        )
-          return response(401);
-        const at = options.now();
-        const session = await createAuthSessionLoader({
-          tenantForSession: () => member.tenantId,
-          now: () => at,
-          transaction: (_tenant, operation) => operation(exec),
-        })(member.sessionId);
-        if (!session || session.principal !== 'portal' || !session.synthetic) return response(401);
+        const loaded = await loadPortalSession(exec, member, options.now);
+        if (!loaded) return response(401);
+        const { session, at } = loaded;
         signedIn = {
           tenantId: member.tenantId,
           actorRef: 'synthetic-portal:' + session.personId,
@@ -272,25 +330,7 @@ export function createSyntheticPortalIntakeHttp(options: MemberHttpOptions) {
       });
     } catch (error) {
       if (!(error instanceof CapabilityDeniedError) || !signedIn) return response(500);
-      // The capability check threw, so the request's transaction rolled back. Record the decision
-      // in a transaction of its own and answer 403 only after it commits (as the staff journey
-      // does); if it cannot be recorded, the answer is 500.
-      const { tenantId, actorRef, at } = signedIn;
-      try {
-        await options.transaction(tenantId, (exec) =>
-          appendAuditRecord(
-            exec,
-            auditInputForAuthorityDecision(error.decision, {
-              auditId: 'deny-' + randomUUID(),
-              actorRef,
-              occurredAt: at,
-            }),
-          ),
-        );
-      } catch {
-        return response(500);
-      }
-      return response(403);
+      return capabilityRefusal(options.transaction, signedIn, error);
     }
   };
 }

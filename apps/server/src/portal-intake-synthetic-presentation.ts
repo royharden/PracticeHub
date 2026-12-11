@@ -92,6 +92,21 @@ function grantFromRow(row: Record<string, unknown>): CapabilityGrant {
   };
 }
 
+/** The tenant's root capability grants, as row-level security lets this transaction read them. */
+export async function loadRootGrants(
+  exec: Queryable,
+  tenantId: string,
+): Promise<readonly CapabilityGrant[]> {
+  const grants = await exec.query(
+    `SELECT tenant_id, capability_id, scope, state, since_event_id, evidence_refs,
+            rollback_ref, synthetic
+       FROM platform_core.capability_grant
+      WHERE tenant_id = $1 AND scope_key = '(root)'`,
+    [tenantId],
+  );
+  return grants.rows.map(grantFromRow);
+}
+
 /**
  * Presentation loader for the served member page. It runs inside the handler's tenant
  * transaction, so the grants it returns are the ones row-level security lets this tenant read.
@@ -107,13 +122,6 @@ export async function loadSyntheticPresentation(
     submission.definitionVersion !== syntheticPortalIntakeDefinition.version
   )
     return null;
-  const grants = await exec.query(
-    `SELECT tenant_id, capability_id, scope, state, since_event_id, evidence_refs,
-            rollback_ref, synthetic
-       FROM platform_core.capability_grant
-      WHERE tenant_id = $1 AND scope_key = '(root)'`,
-    [submission.tenantId],
-  );
   return {
     page: {
       definition: syntheticPortalIntakeDefinition,
@@ -126,6 +134,6 @@ export async function loadSyntheticPresentation(
       },
     },
     context: { patientState },
-    grants: grants.rows.map(grantFromRow),
+    grants: await loadRootGrants(exec, submission.tenantId),
   };
 }
