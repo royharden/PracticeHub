@@ -116,6 +116,16 @@ function run(command, args, input) {
   });
 }
 
+/** A read-only Docker question. A busy Docker Desktop now and then answers one request with
+ * "500 Internal Server Error" and answers the same request correctly a moment later, so that
+ * one answer is asked for once more. Commands with an effect go through `run` and are not. */
+async function ask(command, args) {
+  const first = await run(command, args);
+  if (first.status === 0 || !/returned 500 Internal Server Error/.test(first.stderr)) return first;
+  console.log('Docker answered with an engine error; asking once more...');
+  return run(command, args);
+}
+
 async function psql(sql, psqlArguments) {
   return run(
     target.tools.compose,
@@ -532,7 +542,7 @@ compose = [
 ];
 const desired = JSON.parse(
   required(
-    await run(target.tools.compose, [...compose, 'config', '--format', 'json']),
+    await ask(target.tools.compose, [...compose, 'config', '--format', 'json']),
     'resolved Compose configuration',
   ).stdout,
 );
@@ -540,7 +550,7 @@ const images = {};
 for (const service of ['app-postgres', 'minio']) {
   images[service] = JSON.parse(
     required(
-      await run(target.tools.docker, ['image', 'inspect', desired.services[service].image]),
+      await ask(target.tools.docker, ['image', 'inspect', desired.services[service].image]),
       `installed pinned ${service} image (explicit dependency setup required; no automatic pull)`,
     ).stdout,
   )[0];
@@ -558,7 +568,7 @@ async function validateRetainedResources(requirePresent = false) {
     ['network', [`${project}_default`]],
   ]) {
     const actual = required(
-      await run(
+      await ask(
         target.tools.docker,
         kind === 'container'
           ? ['ps', '-a', '--format', '{{.Names}}']
@@ -579,7 +589,7 @@ async function validateRetainedResources(requirePresent = false) {
       fail('fresh target already has storage; use --app-only for an existing staff journey');
     for (const name of existing) {
       const item = JSON.parse(
-        required(await run(target.tools.docker, [kind, 'inspect', name]), `${kind} inspect`).stdout,
+        required(await ask(target.tools.docker, [kind, 'inspect', name]), `${kind} inspect`).stdout,
       )[0];
       if (!labelsMatch(kind === 'container' ? item.Config.Labels : item.Labels))
         fail(`foreign ${kind}: ${name}`);
@@ -605,7 +615,7 @@ async function validateRetainedResources(requirePresent = false) {
 await validateRetainedResources(appOnly);
 
 const listNetworks = async () =>
-  required(await run(target.tools.docker, ['network', 'ls', '-q']), 'network inventory')
+  required(await ask(target.tools.docker, ['network', 'ls', '-q']), 'network inventory')
     .stdout.trim()
     .split(/\s+/)
     .filter(Boolean);
