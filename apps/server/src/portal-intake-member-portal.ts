@@ -25,6 +25,7 @@ import {
   renderMemberHomePage,
   renderMemberMessagePage,
   renderMemberSignInPage,
+  type MemberAppointmentRow,
   type MemberIntakeRow,
 } from '../../web/src/portal-intake/portal-intake-pages.js';
 import {
@@ -106,6 +107,34 @@ async function ownIntakes(
     });
   }
   return rows;
+}
+
+/** The signed-in member's own booked appointments that have not ended, soonest first. A
+ * cancelled or moved-away appointment is no longer `booked`, so it is not listed. */
+async function upcomingAppointments(
+  exec: Queryable,
+  tenantId: string,
+  personId: string,
+  at: string,
+): Promise<MemberAppointmentRow[]> {
+  const result = await exec.query(
+    `SELECT appointment_id, provider_id, lower(appointment_range) AS starts_at
+       FROM sched.appointment
+      WHERE tenant_id=$1 AND patient_id=$2 AND state='booked' AND synthetic=true
+        AND upper(appointment_range) > $3::timestamptz
+      ORDER BY lower(appointment_range), appointment_id LIMIT 20`,
+    [tenantId, personId, at],
+  );
+  return result.rows.map((row) => {
+    const starts = row['starts_at'];
+    const start = starts instanceof Date ? starts.toISOString() : String(starts);
+    return {
+      appointmentId: String(row['appointment_id']),
+      providerId: String(row['provider_id']),
+      date: start.slice(0, 10),
+      time: start.slice(11, 16),
+    };
+  });
 }
 
 /**
@@ -192,6 +221,7 @@ export function createMemberPortalHttp(options: MemberPortalOptions) {
               tenantId,
               personId: session.personId,
               intakes: await ownIntakes(exec, tenantId, session.personId),
+              appointments: await upcomingAppointments(exec, tenantId, session.personId, at),
               requestId: randomUUID(),
               ...(notice ? { notice } : {}),
             }),
