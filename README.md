@@ -165,10 +165,9 @@ the background. It takes a few minutes, asks nothing, and then prints the addres
     show none of the first practice's records.
   - **Administrator** also has a door to **Audit** at `/audit`: who did what, when, and
     the outcome, newest first, filterable by patient. Only the administrator can open it.
-- **Member portal** `/member/intake`. It needs the `ph_member` cookie whose value is in
-  `member-cookie.json` in the runtime directory. The start command prints `/member`, and
-  the home page links there, but that address answers "not found" until the member
-  feature is merged.
+- **Member portal** `/member`. It needs the `ph_member` cookie whose value is in
+  `member-cookie.json` in the runtime directory. The start command prints `/member`,
+  and the home page links there.
 - **Administrator** `/api/activation-admin/console`. Its cookie and CSRF value are in
   `admin-cookie.json` in the runtime directory.
 
@@ -197,8 +196,8 @@ v1 is not finished. At this commit:
 - `pnpm demo:start` and `pnpm demo:stop` were run on a port slot on December 5, 2026 by a
   reviewer, and the schedule's database and browser tests passed on another. Neither has
   been run from a clean clone.
-- There is no single browser test that walks the whole day, and no scripted clean-clone
-  walkthrough in this tree yet.
+- There is no single browser test that walks the whole day. The clean-clone walkthrough
+  is `node tools/scripts/demo-walkthrough.mjs`. Its full run has not been run yet.
 - It runs on one Windows PC, on loopback, in Chromium. Nothing else has been tried.
 
 The limits that apply to any use of this tree are at the end of the list below. The dated
