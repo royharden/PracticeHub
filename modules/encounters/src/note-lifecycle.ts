@@ -74,6 +74,25 @@ export class EncounterNoteService {
     return note;
   }
 
+  /** Puts a persisted note back under the lifecycle rules; a store calls this before acting. */
+  public restore(note: EncounterNote): EncounterNote {
+    this.notes.set(note.scope.noteId, note);
+    return note;
+  }
+
+  /** Saves new text on a draft. Anything past draft, signed notes included, is read-only. */
+  public reviseDraft(noteId: string, soap: SoapBody): EncounterNote {
+    this.writeGuard?.assertWritable();
+    const note = this.require(noteId);
+    this.refuseEmpty(soap);
+    if (note.state !== 'proposal-draft') {
+      throw new EncounterNoteError('only a draft can be edited');
+    }
+    const next: EncounterNote = { ...note, soap };
+    this.notes.set(noteId, next);
+    return next;
+  }
+
   public copyForward(fromNoteId: string, next: ClinicalScope, authorRef: string): EncounterNote {
     const source = this.require(fromNoteId);
     if (source.state !== 'signed-in-authority') {
