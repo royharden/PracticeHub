@@ -9,8 +9,17 @@ import {
   prepareActivationConsoleTransitionV1,
   type ActivationConsolePreparationInputV1,
 } from '../../../modules/platform-core/src/activation-console-request-preparation.js';
-import { canonicalScopeKey } from '../../../modules/platform-core/src/capability.js';
+import {
+  canonicalScopeKey,
+  CapabilityDeniedError,
+  CapabilityTransitionDeniedError,
+  type CapabilityTransitionEvent,
+  type CapabilityTransitionRequest,
+} from '../../../modules/platform-core/src/capability.js';
 import { capabilityTransitionCommand } from '../../../modules/platform-core/src/commands/capability-transition.command.js';
+
+/** "Off" for the bound capability: one step back from `simulated`, where its commands refuse. */
+const offState = 'scaffolded';
 
 /** Supplied by the admin host from trusted records, never decoded from the browser request. */
 export interface SyntheticAdminBinding extends ActivationConsolePreparationInputV1 {
@@ -68,15 +77,27 @@ export function createSyntheticActivationConsole(
             ...row,
             allowedTransitions: row.allowedTransitions
               .filter(
-                (t) => row.moduleId === bound.capabilityId && t.targetState === bound.targetState,
+                (t) =>
+                  row.moduleId === bound.capabilityId &&
+                  (t.targetState === bound.targetState ||
+                    // Switching off is offered only while the capability is on.
+                    (t.targetState === offState && row.currentState === bound.targetState)),
               )
-              .map((t) => ({
-                ...t,
-                permitted:
-                  t.permitted && preview.status === 'prepared' && row.currentState === 'scaffolded',
-                reasons:
-                  preview.status === 'refused' ? preview.reasons.map((r) => r.code) : t.reasons,
-              })),
+              .map((t) =>
+                t.targetState === offState
+                  ? t
+                  : {
+                      ...t,
+                      permitted:
+                        t.permitted &&
+                        preview.status === 'prepared' &&
+                        row.currentState === 'scaffolded',
+                      reasons:
+                        preview.status === 'refused'
+                          ? preview.reasons.map((r) => r.code)
+                          : t.reasons,
+                    },
+              ),
           })),
         };
       });
@@ -109,7 +130,7 @@ export function createSyntheticActivationConsole(
               capability_id: bound.capabilityId,
               grant_state: grant?.state ?? 'unknown',
               checkpoint: 'activation-console-transition',
-              to_state: bound.targetState,
+              to_state: dto.targetState === offState ? offState : bound.targetState,
               refusal_codes: reasons.join('.'),
             },
             occurredAt: now(),
@@ -117,24 +138,59 @@ export function createSyntheticActivationConsole(
           });
           return { status: 'refused', reasons: [...reasons] };
         };
-        if (dto.moduleId !== bound.capabilityId || dto.targetState !== bound.targetState)
+        if (
+          dto.moduleId !== bound.capabilityId ||
+          (dto.targetState !== bound.targetState && dto.targetState !== offState)
+        )
           return refuse(['target-mismatch']);
-        const prepared = prepareActivationConsoleTransitionV1({
-          ...binding,
-          requested: {
-            evidenceIds: dto.evidenceIds,
-            approvalIds: dto.approvalIds,
-          },
-        });
-        if (prepared.status === 'refused') return refuse(prepared.reasons.map((r) => r.code));
-        const request = prepared.request;
-        if (request.fromState !== 'scaffolded') return refuse(['stale-from-state']);
-        const { result: event } = capabilityTransitionCommand.invoke(registry, grants, context, {
-          registry,
-          grants,
-          request,
-          eventId: randomUUID(),
-        });
+        let request: CapabilityTransitionRequest;
+        if (dto.targetState === offState) {
+          // Switching off is the rollback of the bound transition. It needs no approval or
+          // evidence, so any IDs the browser sent are ignored. The grant keeps the evidence it
+          // was switched on with; the registry command still checks authority and adjacency.
+          const grant = grants.find(
+            (g) => g.capabilityId === bound.capabilityId && canonicalScopeKey(g.scope) === '(root)',
+          );
+          if (grant?.state !== bound.targetState) return refuse(['stale-from-state']);
+          request = {
+            tenantId: bound.tenantId,
+            capabilityId: bound.capabilityId,
+            scope: { ...bound.scope },
+            fromState: bound.targetState,
+            toState: offState,
+            initiatorRef: bound.initiatorRef,
+            approvals: [],
+            evidenceRefs: [...grant.evidenceRefs],
+            rollbackRef: grant.rollbackRef,
+          };
+        } else {
+          const prepared = prepareActivationConsoleTransitionV1({
+            ...binding,
+            requested: {
+              evidenceIds: dto.evidenceIds,
+              approvalIds: dto.approvalIds,
+            },
+          });
+          if (prepared.status === 'refused') return refuse(prepared.reasons.map((r) => r.code));
+          request = prepared.request;
+          if (request.fromState !== 'scaffolded') return refuse(['stale-from-state']);
+        }
+        let event: CapabilityTransitionEvent;
+        try {
+          event = capabilityTransitionCommand.invoke(registry, grants, context, {
+            registry,
+            grants,
+            request,
+            eventId: randomUUID(),
+          }).result;
+        } catch (error) {
+          // The switch-on path was already checked by its preparation, so only switch-off refusals
+          // arrive here. Anything else is not a decision and rolls the transaction back.
+          if (error instanceof CapabilityDeniedError) return refuse(['command-authority']);
+          if (error instanceof CapabilityTransitionDeniedError)
+            return refuse(error.evaluation.denials.map((denial) => denial.code));
+          throw error;
+        }
         const key = canonicalScopeKey(event.scope);
         const inserted = await tx.query(
           `INSERT INTO platform_core.capability_event

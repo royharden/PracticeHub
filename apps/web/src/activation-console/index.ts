@@ -233,6 +233,7 @@ export function mountActivationConsole(
       <h2 id="${prefix}-title">Activation console</h2>
       <p>Tenant: ${escapeHtml(tenantId)}</p>
       <p>States come from the supplied snapshot. A request does not activate a module.</p>
+      <p>A module at <strong>simulated</strong> is switched on. Request <strong>scaffolded</strong> to switch it off; its features then refuse.</p>
       <div role="status" aria-live="polite" aria-atomic="true">${escapeHtml(message)}</div>
       ${error ? `<p role="alert">${escapeHtml(message)}</p>` : ''}
       <button id="${prefix}-refresh" type="button" data-refresh${busy ? ' disabled' : ''}>Refresh activation snapshot</button>

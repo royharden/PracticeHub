@@ -135,3 +135,13 @@ it('preserves a governed refusal and reports a lost commit reply as unconfirmed'
   expect(await uncertain.json()).toEqual({ error: 'transition-unconfirmed' });
   expect(port.loadSnapshot).not.toHaveBeenCalled();
 });
+
+it('accepts the switch-off target and still refuses any other state', async () => {
+  const { handle, port } = fixture();
+  const off = { ...dto, targetState: 'scaffolded' };
+  expect((await handle(mutation({}, JSON.stringify(off)))).status).toBe(200);
+  expect(port.requestTransition).toHaveBeenCalledWith(sessionId, off);
+  expect(
+    (await handle(mutation({}, JSON.stringify({ ...dto, targetState: 'active' })))).status,
+  ).toBe(400);
+});

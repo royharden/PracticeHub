@@ -277,6 +277,11 @@
       "bytes": 25764
     },
     {
+      "path": "modules/encounters/migrations/0080-visit-note.sql",
+      "sha256": "ec049dee689fa864e0ce36588a7106942a0d75d541c5fe2faa9f3314d64fe98c",
+      "bytes": 3061
+    },
+    {
       "path": "modules/scheduling/migrations/0081-scheduling-app-writes.sql",
       "sha256": "d29bd2e978364eaac1536c9e5a4711c775cff0cd83d38a7f5311d9be28b16539",
       "bytes": 398
