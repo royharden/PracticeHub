@@ -129,6 +129,37 @@ describe('schedule writes', () => {
   });
 });
 
+describe('schedule day', () => {
+  it('shows each booked appointment as booked, checked in once its visit is open, or seen once signed', async () => {
+    const appointment = (id: string, time: string) => ({
+      appointment_id: `appt-00000000000000000000000${id}`,
+      version: 1,
+      provider_id: 'provider-synthetic-1',
+      patient_id: 'np-alex-rivera',
+      resource_ids: ['room-synthetic-1'],
+      state: 'booked',
+      starts_at: `2026-12-07T${time}:00Z`,
+    });
+    const db = database((sql) => {
+      if (sql.includes('FROM sched.appointment'))
+        return [appointment('1', '09:00'), appointment('2', '09:30'), appointment('3', '10:00')];
+      if (sql.includes('FROM encounters.visit v'))
+        return [
+          { appointment_id: 'appt-000000000000000000000002', note_state: null },
+          { appointment_id: 'appt-000000000000000000000003', note_state: 'signed-in-authority' },
+        ];
+      return seeded(sql);
+    });
+    const day = await service(db.exec).day(actor, 'provider-synthetic-1', '2026-12-07');
+    expect(day.appointments.map((entry) => entry.status)).toEqual(['booked', 'checked-in', 'seen']);
+    // One stage read for the whole day, and only booked rows are asked for.
+    expect(db.statements.filter((sql) => sql.includes('FROM encounters.visit v'))).toHaveLength(1);
+    expect(db.statements.find((sql) => sql.includes('FROM sched.appointment'))).toContain(
+      "state = 'booked'",
+    );
+  });
+});
+
 describe('schedule door', () => {
   it('refuses a member connection with a 403 and an audit row, before any schedule read', async () => {
     const db = database(seeded);

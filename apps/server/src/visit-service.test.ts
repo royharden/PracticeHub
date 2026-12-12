@@ -23,6 +23,63 @@ describe('visitAccess', () => {
   });
 });
 
+describe('opening a visit from an appointment', () => {
+  it('answers a second concurrent opener with the first visit instead of a failed insert', async () => {
+    const firstVisit = {
+      tenant_id: 'northwind-synthetic',
+      visit_id: 'visit-00000000000000000000000a',
+      person_id: 'np-alex-rivera',
+      assigned_clinician_ref: 'np-other-clinician',
+      appointment_id: 'appt-000000000000000000000001',
+      opened_at: '2026-12-05T12:00:00Z',
+    };
+    let visitReads = 0;
+    const statements: string[] = [];
+    const exec: Queryable = {
+      query: (sql) => {
+        statements.push(sql);
+        if (sql.includes('identity.role_assignment'))
+          return Promise.resolve({
+            rows: role('physician-app').map((template) => ({
+              role_key: template.roleKey,
+              permits: template.permits,
+            })),
+          });
+        // The other opener commits between this caller's first read and its insert.
+        if (sql.includes('FROM encounters.visit WHERE'))
+          return Promise.resolve({ rows: visitReads++ === 0 ? [] : [firstVisit] });
+        if (sql.includes('FROM sched.appointment'))
+          return Promise.resolve({ rows: [{ patient_id: 'np-alex-rivera' }] });
+        if (sql.includes('INSERT INTO encounters.visit '))
+          return Promise.resolve({ rows: [], rowCount: 0 });
+        return Promise.resolve({ rows: [] });
+      },
+    };
+    const service = createVisitService({
+      transaction: (_tenantId, operation) => operation(exec),
+      now: () => '2026-12-05T12:00:00Z',
+    });
+    const session = {
+      tenantId: 'northwind-synthetic',
+      personId: 'np-morgan-lee',
+      principal: 'staff',
+      status: 'active',
+      staffAccountId: 'staff-account-1',
+      synthetic: true,
+    } as AuthSession;
+    const view = await service.openFromAppointment(session, {
+      appointmentId: 'appt-000000000000000000000001',
+    });
+    expect(view.visitId).toBe('visit-00000000000000000000000a');
+    expect(view.assignedClinicianRef).toBe('np-other-clinician');
+    expect(statements.find((sql) => sql.includes('INSERT INTO encounters.visit '))).toContain(
+      'ON CONFLICT (tenant_id, appointment_id) WHERE appointment_id IS NOT NULL DO NOTHING',
+    );
+    // Only the opener whose insert landed records that it opened the visit.
+    expect(statements.some((sql) => sql.includes('audit_event'))).toBe(false);
+  });
+});
+
 describe('visit door', () => {
   it('refuses a member connection with a 403 and an audit row, before any visit or patient read', async () => {
     const statements: string[] = [];

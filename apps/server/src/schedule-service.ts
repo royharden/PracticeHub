@@ -1,5 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 
+import {
+  visitStagesByAppointment,
+  type VisitStage,
+} from '../../../modules/encounters/src/visit-note-store.js';
 import { appendAuditRecord, type Queryable } from '../../../modules/events/src/store.js';
 import type { SchedulingCapabilityPort } from '../../../modules/scheduling/src/ports.js';
 import type { SchedulingOperation } from '../../../modules/scheduling/src/types.js';
@@ -27,6 +31,8 @@ export interface ScheduleAppointment {
   readonly patientName: string;
   readonly date: string;
   readonly time: string;
+  /** Booked until its visit is opened (checked in); seen once the visit note is signed. */
+  readonly status: 'booked' | VisitStage;
 }
 export interface ScheduleOptions {
   readonly slotMinutes: number;
@@ -221,8 +227,13 @@ export function createScheduleService(deps: ScheduleDependencies): ScheduleServi
     return result.rows.map((row) => String(row['resource_id']));
   }
 
-  function view(row: AppointmentRow, names: ReadonlyMap<string, string>): ScheduleAppointment {
+  function view(
+    row: AppointmentRow,
+    names: ReadonlyMap<string, string>,
+    status: ScheduleAppointment['status'] = 'booked',
+  ): ScheduleAppointment {
     return {
+      status,
       appointmentId: row.appointmentId,
       version: row.version,
       providerId: row.providerId,
@@ -471,10 +482,20 @@ export function createScheduleService(deps: ScheduleDependencies): ScheduleServi
           [actor.tenantId, providerId, interval.start, interval.end],
         );
         const names = await patients(exec, actor.tenantId);
+        const rows = result.rows.map(appointmentRow);
+        // Only booked rows are on the day, so a cancelled appointment never reads as seen.
+        const stages =
+          rows.length === 0
+            ? new Map<string, VisitStage>()
+            : await visitStagesByAppointment(
+                exec,
+                actor.tenantId,
+                rows.map((row) => row.appointmentId),
+              );
         return {
           providerId,
           date,
-          appointments: result.rows.map((row) => view(appointmentRow(row), names)),
+          appointments: rows.map((row) => view(row, names, stages.get(row.appointmentId))),
         };
       });
     },

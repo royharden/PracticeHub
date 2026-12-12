@@ -471,7 +471,13 @@ export function createVisitService(deps: VisitDependencies): VisitService {
           appointmentId,
           openedAt: at,
         };
-        await insertVisit(exec, visit);
+        if (!(await insertVisit(exec, visit))) {
+          // Another opener committed first (a double click, a second tab): answer with its visit.
+          const first = await loadVisitByAppointment(exec, tenantId, appointmentId);
+          if (!first)
+            throw new VisitError('not-found', 'This appointment is not booked in this practice.');
+          return project(exec, actor, first, await loadNotes(exec, first));
+        }
         await allowed(exec, actor, at, 'visit-opened', visit.visitId);
         return project(exec, actor, visit, []);
       });

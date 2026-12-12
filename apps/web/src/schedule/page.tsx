@@ -7,6 +7,7 @@ import type { ScheduleAppointment, ScheduleDay, ScheduleOptions, ShellCall } fro
 import './style.css';
 
 const today = () => new Date().toISOString().slice(0, 10);
+const statusLabels = { booked: 'Booked', 'checked-in': 'Checked in', seen: 'Seen' } as const;
 
 /** Front desk schedule: one provider's day, with book, move and cancel. */
 export function SchedulePage({ api, practice }: { api: ScheduleApi; practice: string }) {
@@ -149,6 +150,7 @@ export function SchedulePage({ api, practice }: { api: ScheduleApi; practice: st
               <tr>
                 <th scope="col">Time</th>
                 <th scope="col">Patient</th>
+                <th scope="col">Status</th>
                 <th scope="col">Change</th>
               </tr>
             </thead>
@@ -159,6 +161,18 @@ export function SchedulePage({ api, practice }: { api: ScheduleApi; practice: st
                   <tr key={time} className={entry ? 'booked' : undefined}>
                     <th scope="row">{time}</th>
                     <td>{entry ? entry.patientName : 'Free'}</td>
+                    <td>
+                      {entry ? (
+                        <>
+                          {statusLabels[entry.status]}{' '}
+                          {/* Opening the visit checks the patient in; the visit page asks the server. */}
+                          <a href={`/visit/appointment/${entry.appointmentId}`}>
+                            {entry.status === 'booked' ? 'Open visit for' : 'Go to visit for'}{' '}
+                            {entry.patientName}
+                          </a>
+                        </>
+                      ) : null}
+                    </td>
                     <td>
                       {entry ? (
                         <div className="actions">

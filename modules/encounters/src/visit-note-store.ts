@@ -46,9 +46,14 @@ function visitFromRow(row: Record<string, unknown>): Visit {
 const visitColumns =
   'tenant_id, visit_id, person_id, assigned_clinician_ref, appointment_id, opened_at';
 
-export async function insertVisit(exec: VisitSql, visit: Visit): Promise<void> {
-  await exec.query(
-    `INSERT INTO encounters.visit (${visitColumns}, synthetic) VALUES ($1,$2,$3,$4,$5,$6,true)`,
+/**
+ * False when the appointment already has a visit: a second opener waits for the first to commit,
+ * inserts nothing, and reads the first one's visit instead of failing on the unique index.
+ */
+export async function insertVisit(exec: VisitSql, visit: Visit): Promise<boolean> {
+  const result = await exec.query(
+    `INSERT INTO encounters.visit (${visitColumns}, synthetic) VALUES ($1,$2,$3,$4,$5,$6,true)
+     ON CONFLICT (tenant_id, appointment_id) WHERE appointment_id IS NOT NULL DO NOTHING`,
     [
       visit.tenantId,
       visit.visitId,
@@ -58,6 +63,7 @@ export async function insertVisit(exec: VisitSql, visit: Visit): Promise<void> {
       visit.openedAt,
     ],
   );
+  return result.rowCount !== 0;
 }
 
 /** A visit with the state of its note (not of any addendum); null until a note is saved. */
