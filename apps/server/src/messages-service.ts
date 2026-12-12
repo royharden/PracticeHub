@@ -25,6 +25,7 @@ import {
   type CapabilityGrant,
 } from '../../../modules/platform-core/src/capability.js';
 import { capabilityRegistryV1 } from '../../../modules/platform-core/src/capability-definitions.js';
+import type { SendResult, ThreadSummary, ThreadView } from './messages-views.js';
 
 /**
  * V1-06 MESSAGES. Front desk reads a patient's SMS thread and sends one of the practice's
@@ -83,43 +84,18 @@ export interface MessagesDependencies {
   now(): string;
 }
 
-export interface ConsentView {
-  readonly state: ConsentStateRow['currentState'] | 'none';
-  readonly timeZone: string | null;
-}
-export interface ThreadSummary {
-  readonly threadId: string;
-  readonly personRef: string | null;
-  readonly purpose: Thread['purpose'];
-  readonly status: Thread['status'];
-}
-export interface MessageView {
-  readonly messageId: string;
-  readonly direction: 'inbound' | 'outbound';
-  readonly text: string;
-  readonly occurredAt: string;
-  readonly deliveryState: 'unknown' | 'accepted' | 'delivered' | 'failed';
-}
-export interface RefusalView {
-  readonly occurredAt: string;
-  readonly reason: string;
-}
-export interface ThreadView extends ThreadSummary {
-  readonly consent: ConsentView;
-  readonly messages: readonly MessageView[];
-  /** Sends the safeguards refused for this patient, newest first, from the audit chain. */
-  readonly refusals: readonly RefusalView[];
-}
+export type {
+  ConsentView,
+  MessageView,
+  RefusalView,
+  SendResult,
+  ThreadSummary,
+  ThreadView,
+} from './messages-views.js';
 export interface SendRequest {
   readonly threadId: string;
   readonly requestId: string;
   readonly templateId: MessageTemplateId;
-}
-export interface SendResult {
-  /** `refused`: nothing reached the rail. `failed`: the rail did not accept the message. */
-  readonly outcome: 'sent' | 'refused' | 'failed';
-  readonly reason: string | null;
-  readonly thread: ThreadView;
 }
 export interface ConsentRequest {
   readonly threadId: string;
