@@ -101,6 +101,50 @@ export async function loadVisit(
   return row ? visitFromRow(row) : null;
 }
 
+export async function loadVisitByAppointment(
+  exec: VisitSql,
+  tenantId: string,
+  appointmentId: string,
+): Promise<Visit | null> {
+  const result = await exec.query(
+    `SELECT ${visitColumns} FROM encounters.visit WHERE tenant_id = $1 AND appointment_id = $2`,
+    [tenantId, appointmentId],
+  );
+  const row = result.rows[0];
+  return row ? visitFromRow(row) : null;
+}
+
+/** Where a booked appointment stands once its visit exists: the schedule shows this. */
+export type VisitStage = 'checked-in' | 'seen';
+
+/** Opening the visit checks the patient in; signing the note means the patient was seen. */
+export function visitStage(noteState: NoteState | null): VisitStage {
+  return noteState === 'signed-in-authority' ? 'seen' : 'checked-in';
+}
+
+/** Stage per appointment, for the appointments that have a visit. Others are still only booked. */
+export async function visitStagesByAppointment(
+  exec: VisitSql,
+  tenantId: string,
+  appointmentIds: readonly string[],
+): Promise<ReadonlyMap<string, VisitStage>> {
+  const result = await exec.query(
+    `SELECT v.appointment_id,
+            (SELECT n.state FROM encounters.visit_note n
+              WHERE n.tenant_id = v.tenant_id AND n.visit_id = v.visit_id
+                AND n.amendment_reason IS NULL) AS note_state
+       FROM encounters.visit v
+      WHERE v.tenant_id = $1 AND v.appointment_id = ANY($2::text[])`,
+    [tenantId, appointmentIds],
+  );
+  return new Map(
+    result.rows.map((row) => [
+      String(row['appointment_id']),
+      visitStage((row['note_state'] ?? null) as NoteState | null),
+    ]),
+  );
+}
+
 /** Every note of the visit, oldest first: the note, then its addenda. */
 export async function loadNotes(exec: VisitSql, visit: Visit): Promise<readonly EncounterNote[]> {
   const result = await exec.query(

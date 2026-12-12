@@ -20,6 +20,9 @@ export class VisitApi {
   public open(personId: string): Promise<VisitView> {
     return this.send('/open', { personId });
   }
+  public openFromAppointment(appointmentId: string): Promise<VisitView> {
+    return this.send('/open', { appointmentId });
+  }
   public view(visitId: string): Promise<VisitView> {
     return this.send('/view', { visitId });
   }

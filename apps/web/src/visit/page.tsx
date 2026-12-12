@@ -89,7 +89,14 @@ export function VisitApp({ api }: { api: VisitApi }) {
 
   // Runs once: the shell has already connected, so the page can read straight away.
   useEffect(() => {
-    void act('Choose a visit, or open one.', () => Promise.resolve(undefined));
+    // The schedule links to /visit/appointment/<id>: that opens, or reopens, the visit of the booking.
+    const appointmentId = /^\/visit\/appointment\/([a-z0-9-]+)$/.exec(
+      window.location.pathname,
+    )?.[1];
+    void act(
+      appointmentId ? 'Visit opened from the appointment.' : 'Choose a visit, or open one.',
+      () => (appointmentId ? api.openFromAppointment(appointmentId) : Promise.resolve(undefined)),
+    );
   }, []);
 
   const draft = visit?.notes.find(
