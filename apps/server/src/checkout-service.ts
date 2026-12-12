@@ -264,6 +264,18 @@ class CardDeclined extends Error {
   }
 }
 
+/** Raised inside the transaction; the refusal is audited once the attempt has rolled back. */
+class VisitRefused extends Error {
+  public constructor(
+    public readonly code: 'not-found' | 'refused',
+    message: string,
+    public readonly visitId: string,
+    public readonly decision: AuthorityDecision,
+  ) {
+    super(message);
+  }
+}
+
 interface Scope {
   readonly tenantId: string;
   readonly actorRef: string;
@@ -312,7 +324,7 @@ export function createCheckoutService(deps: CheckoutDependencies): CheckoutServi
         operation({ ...who, exec, at, grants: await loadCheckoutGrants(exec, who.tenantId) }),
       );
     } catch (error) {
-      // Both refusals are audited only after the attempt's own transaction has rolled back.
+      // Every refusal is audited only after the attempt's own transaction has rolled back.
       if (error instanceof CapabilityDeniedError) {
         await refusal(error.decision, 'capability-check');
         throw new CheckoutError('refused', 'Capability denied');
@@ -320,6 +332,10 @@ export function createCheckoutService(deps: CheckoutDependencies): CheckoutServi
       if (error instanceof CardDeclined) {
         await refusal(error.decision, 'checkout-card-declined', error.patientRef);
         throw new CheckoutError('card-declined', 'The simulated card was declined');
+      }
+      if (error instanceof VisitRefused) {
+        await refusal(error.decision, 'checkout-visit-refused', error.visitId);
+        throw new CheckoutError(error.code, error.message);
       }
       if (error instanceof CatalogError) {
         throw new CheckoutError('refused', 'The price list entry cannot be sold');
@@ -504,8 +520,12 @@ export function createCheckoutService(deps: CheckoutDependencies): CheckoutServi
           request.visitId !== undefined &&
           (visit === undefined || visit.patientRef !== request.patientRef)
         ) {
-          allowed(scope);
-          throw new CheckoutError('not-found', 'Visit unavailable in this staff scope');
+          throw new VisitRefused(
+            'not-found',
+            'Visit unavailable in this staff scope',
+            request.visitId,
+            allowed(scope),
+          );
         }
         const prior = await loadCheckoutOrders(scope.exec, scope.tenantId, checkoutId);
         if (prior.length > 0) {
@@ -524,9 +544,13 @@ export function createCheckoutService(deps: CheckoutDependencies): CheckoutServi
           allowed(scope);
           throw new CheckoutError('not-found', 'Patient unavailable in this staff scope');
         }
-        if (visit !== undefined && !visit.signed) {
-          allowed(scope);
-          throw new CheckoutError('refused', 'A visit is paid for after its note is signed');
+        if (request.visitId !== undefined && visit?.signed !== true) {
+          throw new VisitRefused(
+            'refused',
+            'A visit is paid for after its note is signed',
+            request.visitId,
+            allowed(scope),
+          );
         }
         const priceList = await loadOffers(scope.exec, scope.tenantId, checkoutCurrency, scope.at);
         const offers = offerRefs.map((offerRef) => {
