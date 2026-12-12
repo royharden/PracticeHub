@@ -3,11 +3,7 @@ import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import type { MountPage, PageShell } from '../home/page-contract.js';
-import type {
-  SendResult,
-  ThreadSummary,
-  ThreadView,
-} from '../../../server/src/messages-service.js';
+import type { SendResult, ThreadSummary, ThreadView } from '../../../server/src/messages-views.js';
 
 type MessagesShell = Pick<PageShell, 'api'>;
 
