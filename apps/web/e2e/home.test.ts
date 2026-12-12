@@ -40,8 +40,6 @@ test('home page: every door opens by keyboard and shows its practice and person'
     // Each page behind the door answers for the person who just connected.
     for (const link of await opened.getByRole('link').all()) {
       const href = await link.getAttribute('href');
-      // The member's own page at /member arrives with V1-07 and is covered by its test.
-      if (href === '/member') continue;
       expect((await page.request.get(target + href)).status()).toBe(200);
     }
   }

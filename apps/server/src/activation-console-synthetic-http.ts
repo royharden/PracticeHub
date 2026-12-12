@@ -64,7 +64,8 @@ async function readDto(request: Request): Promise<ActivationConsoleTransitionReq
       !keys.every((k) => Object.hasOwn(obj, k)) ||
       obj.tenantId !== 'northwind-synthetic' ||
       obj.moduleId !== 'documents.intake' ||
-      obj.targetState !== 'simulated' ||
+      // `simulated` switches the capability on, `scaffolded` switches it off again.
+      (obj.targetState !== 'simulated' && obj.targetState !== 'scaffolded') ||
       !ids(obj.approvalIds) ||
       !ids(obj.evidenceIds)
     )
