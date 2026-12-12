@@ -12,6 +12,7 @@ import { createCheckoutRoutes, createSimulatedCardRail } from './checkout-http.j
 import {
   cartTotal,
   composeCheckoutLoop,
+  createCheckoutService,
   receiptFrom,
   serviceName,
   type CheckoutLoopPorts,
@@ -349,5 +350,75 @@ describe('checkout for a visit', () => {
     );
     expect(asked).toEqual([[id, visitCheckoutId(tenantId, otherVisit)]]);
     expect([...paid]).toEqual([paidVisit]);
+  });
+
+  it('refuses a visit of another patient, and an unsigned visit, with an audit row each', async () => {
+    const visitId = `visit-${'c'.repeat(24)}`;
+    const statements: string[] = [];
+    // The visit is np-alex-rivera's and has no note yet; every other read finds nothing.
+    const rows = (sql: string): Array<Record<string, unknown>> => {
+      if (sql.includes('capability_grant')) {
+        return [
+          {
+            tenant_id: tenantId,
+            capability_id: 'cash.paid-service-loop',
+            scope: {},
+            state: 'simulated',
+            since_event_id: null,
+            evidence_refs: [],
+            rollback_ref: 'rollback-checkout',
+            synthetic: true,
+          },
+        ];
+      }
+      if (sql.includes('FROM encounters.visit WHERE')) {
+        return [
+          {
+            tenant_id: tenantId,
+            visit_id: visitId,
+            person_id: 'np-alex-rivera',
+            assigned_clinician_ref: 'np-morgan-lee',
+            appointment_id: null,
+            opened_at: '2026-12-05T10:00:00Z',
+          },
+        ];
+      }
+      if (sql.includes('identity.patient_record')) {
+        return [{ person_id: 'np-alex-rivera', given_name: 'Alex', family_name: 'Rivera' }];
+      }
+      return [];
+    };
+    const service = createCheckoutService({
+      transaction: (_tenant, operation) =>
+        operation({
+          query: (sql) => {
+            statements.push(sql);
+            return Promise.resolve({ rows: rows(sql) });
+          },
+        }),
+      rail: () => rail,
+      eventId: () => 'event-unused',
+      now: () => '2026-12-05T10:00:00Z',
+    });
+    const pay = (patientRef: string) =>
+      service.pay(
+        { tenantId, actorRef: 'np-morgan-lee' },
+        {
+          requestId: 'request-1',
+          patientRef,
+          offerRefs: [offer.offerVersionRef],
+          card: 'sim-card-approve',
+          visitId,
+        },
+      );
+    const audited = () =>
+      statements.filter((sql) => sql.includes('INSERT INTO audit_evidence.audit_event')).length;
+
+    await expect(pay('np-casey-rivera')).rejects.toMatchObject({ code: 'not-found' });
+    expect(audited()).toBe(1);
+    await expect(pay('np-alex-rivera')).rejects.toMatchObject({ code: 'refused' });
+    expect(audited()).toBe(2);
+    // Neither attempt reached the price list or the rail.
+    expect(statements.some((sql) => sql.includes('catalog_offer'))).toBe(false);
   });
 });
