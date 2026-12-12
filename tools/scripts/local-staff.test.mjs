@@ -15,13 +15,18 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  commandLimit,
   loadTarget,
   validateTarget,
   verifyPins,
   sanitizedEnvironment,
 } from './local-staff/config.mjs';
 import { prepareTarget } from './local-staff/prepare-target.mjs';
-import { foreignPortHolder, validateRetainedContainer } from './local-staff/resources.mjs';
+import {
+  foreignPortHolder,
+  portCheckFallsBack,
+  validateRetainedContainer,
+} from './local-staff/resources.mjs';
 import {
   adminSessionInsertSql,
   enrollActivationAdmin,
@@ -1006,6 +1011,20 @@ test('with Docker too slow for the port check, only another container on these p
     name: 'other-sim',
     port: 20071,
   });
+  // The listing answers only a check that Docker was too slow for, never a failed bind probe.
+  const slow = 'note: docker is unreachable or timed out\n';
+  assert.equal(portCheckFallsBack(3, slow), true);
+  assert.equal(portCheckFallsBack(1, slow), false);
+  assert.equal(portCheckFallsBack(3, `web 20072 UNKNOWN  could not probe\n${slow}`), false);
+  // A published range holds every port inside it, not only its first.
+  const ranged = [...fine, 'other\t127.0.0.1:20060-20075->5432-5447/tcp'];
+  assert.deepEqual(foreignPortHolder(ranged.join('\n'), target), { name: 'other', port: 20070 });
+});
+test('the command time limit is ten minutes or a positive whole number of milliseconds', () => {
+  assert.equal(commandLimit(undefined), 600_000);
+  assert.equal(commandLimit('90000'), 90_000);
+  for (const bad of ['0', '-5', '1.5', '10m', ' 5'])
+    assert.throws(() => commandLimit(bad), /positive whole number/);
 });
 test('a fresh setup refuses to reseed over a capability event the seeds did not write', async () => {
   const seeded = seededCapabilityEventIds(

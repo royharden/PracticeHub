@@ -10,8 +10,18 @@ import { existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, rmSync
 import { connect } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { loadTarget, readJson, sanitizedEnvironment, verifyPins } from './local-staff/config.mjs';
-import { foreignPortHolder, validateRetainedContainer } from './local-staff/resources.mjs';
+import {
+  commandLimit,
+  loadTarget,
+  readJson,
+  sanitizedEnvironment,
+  verifyPins,
+} from './local-staff/config.mjs';
+import {
+  foreignPortHolder,
+  portCheckFallsBack,
+  validateRetainedContainer,
+} from './local-staff/resources.mjs';
 import {
   checkActivationProofs,
   enrollActivationAdmin,
@@ -34,7 +44,7 @@ import {
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const tenantId = 'northwind-synthetic';
 const owner = ['-U', 'practicehub', '-d', 'practicehub'];
-const commandLimitMs = 10 * 60_000;
+let commandLimitMs = commandLimit();
 const options = process.argv.slice(2);
 const withSigner = options.includes('--wrong-signer');
 // Start the app again on the retained database and object store: no Compose start, no
@@ -83,8 +93,9 @@ function run(command, args, input) {
     let stdout = '';
     let stderr = '';
     let exceeded = false;
-    // Ten minutes per command: on a busy machine one `docker ps` has taken 90 seconds, and the
-    // port check and `compose up` each make several Docker calls.
+    // Ten minutes per command unless PH_LOCAL_STAFF_CMD_TIMEOUT_MS says otherwise: on a busy
+    // machine one `docker ps` has taken 90 seconds, and the port check and `compose up` each
+    // make several Docker calls.
     const timer = setTimeout(
       () => {
         exceeded = true;
@@ -454,6 +465,7 @@ try {
   if (pilot) console.log('--pilot is now the default and has no effect');
   target = loadTarget(options[configIndex + 1], root);
   deadlineAt = Date.now() + target.maxRunSeconds * 1000;
+  commandLimitMs = commandLimit(process.env.PH_LOCAL_STAFF_CMD_TIMEOUT_MS);
   if (process.version !== 'v24.18.0') throw new Error('installed Node 24.18.0 required');
   project = target.project;
   ({ db: databasePort, sim: minioPort, web: appPort, signer: signerPort } = target.ports);
@@ -489,7 +501,7 @@ const portCheck = await run(target.tools.python, [
   'check',
   `ph/${target.instance}`,
 ]);
-if (portCheck.status === 3 && /docker is unreachable/.test(portCheck.stdout)) {
+if (portCheckFallsBack(portCheck.status, portCheck.stdout)) {
   // agent-ports gives Docker 30 seconds, and a busy Docker takes longer to list containers. Its
   // ledger and bind checks did run; the one open question is whether another container
   // publishes these ports, so ask Docker here under this launcher's own time limit. One
