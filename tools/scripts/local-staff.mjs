@@ -10,8 +10,18 @@ import { existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, rmSync
 import { connect } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { loadTarget, readJson, sanitizedEnvironment, verifyPins } from './local-staff/config.mjs';
-import { validateRetainedContainer } from './local-staff/resources.mjs';
+import {
+  commandLimit,
+  loadTarget,
+  readJson,
+  sanitizedEnvironment,
+  verifyPins,
+} from './local-staff/config.mjs';
+import {
+  foreignPortHolder,
+  portCheckFallsBack,
+  validateRetainedContainer,
+} from './local-staff/resources.mjs';
 import {
   checkActivationProofs,
   enrollActivationAdmin,
@@ -19,6 +29,7 @@ import {
   newShellConnections,
   openNewSession,
   readInstanceSettings,
+  continuesFirstSetup,
   requireEmptyDatabase,
   requireSeedOnlyCapabilityEvents,
   seededCapabilityEventIds,
@@ -33,6 +44,7 @@ import {
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const tenantId = 'northwind-synthetic';
 const owner = ['-U', 'practicehub', '-d', 'practicehub'];
+let commandLimitMs = commandLimit();
 const options = process.argv.slice(2);
 const withSigner = options.includes('--wrong-signer');
 // Start the app again on the retained database and object store: no Compose start, no
@@ -81,12 +93,15 @@ function run(command, args, input) {
     let stdout = '';
     let stderr = '';
     let exceeded = false;
+    // Ten minutes per command unless PH_LOCAL_STAFF_CMD_TIMEOUT_MS says otherwise: on a busy
+    // machine one `docker ps` has taken 90 seconds, and the port check and `compose up` each
+    // make several Docker calls.
     const timer = setTimeout(
       () => {
         exceeded = true;
         child.kill();
       },
-      Math.min(120000, deadlineAt ? deadlineAt - Date.now() : 120000),
+      Math.min(commandLimitMs, deadlineAt ? deadlineAt - Date.now() : commandLimitMs),
     );
     const collect = (chunk, stream) => {
       if (stdout.length + stderr.length + chunk.length > 1024 * 1024) {
@@ -110,6 +125,16 @@ function run(command, args, input) {
     });
     child.stdin.end(input);
   });
+}
+
+/** A read-only Docker question. A busy Docker Desktop now and then answers one request with
+ * "500 Internal Server Error" and answers the same request correctly a moment later, so that
+ * one answer is asked for once more. Commands with an effect go through `run` and are not. */
+async function ask(command, args) {
+  const first = await run(command, args);
+  if (first.status === 0 || !/returned 500 Internal Server Error/.test(first.stderr)) return first;
+  console.log('Docker answered with an engine error; asking once more...');
+  return run(command, args);
 }
 
 async function psql(sql, psqlArguments) {
@@ -440,6 +465,7 @@ try {
   if (pilot) console.log('--pilot is now the default and has no effect');
   target = loadTarget(options[configIndex + 1], root);
   deadlineAt = Date.now() + target.maxRunSeconds * 1000;
+  commandLimitMs = commandLimit(process.env.PH_LOCAL_STAFF_CMD_TIMEOUT_MS);
   if (process.version !== 'v24.18.0') throw new Error('installed Node 24.18.0 required');
   project = target.project;
   ({ db: databasePort, sim: minioPort, web: appPort, signer: signerPort } = target.ports);
@@ -470,10 +496,31 @@ try {
 }
 
 // Read-only checks precede even task-owned configuration writes and builds.
-required(
-  await run(target.tools.python, [target.tools.portsScript, 'check', `ph/${target.instance}`]),
-  'live agent-ports check',
-);
+const portCheck = await run(target.tools.python, [
+  target.tools.portsScript,
+  'check',
+  `ph/${target.instance}`,
+]);
+if (portCheckFallsBack(portCheck.status, portCheck.stdout)) {
+  // agent-ports gives Docker 30 seconds, and a busy Docker takes longer to list containers. Its
+  // ledger and bind checks did run; the one open question is whether another container
+  // publishes these ports, so ask Docker here under this launcher's own time limit. One
+  // listing only: inspecting every container took over seven minutes on a busy machine.
+  console.log('The port check could not reach Docker in time; asking Docker directly...');
+  const listed = required(
+    await run(target.tools.docker, [
+      'ps',
+      '-a',
+      '--no-trunc',
+      '--format',
+      '{{.Names}}\t{{.Ports}}',
+    ]),
+    'container listing for the port check',
+  ).stdout;
+  const holder = foreignPortHolder(listed, target);
+  if (holder) fail(`port ${holder.port} is published by another container: ${holder.name}`);
+  console.log(`No other container publishes the ports of ph/${target.instance}.`);
+} else required(portCheck, 'live agent-ports check');
 const version = required(
   await run(process.execPath, [target.tools.pnpm, '--version']),
   'installed pnpm',
@@ -507,7 +554,7 @@ compose = [
 ];
 const desired = JSON.parse(
   required(
-    await run(target.tools.compose, [...compose, 'config', '--format', 'json']),
+    await ask(target.tools.compose, [...compose, 'config', '--format', 'json']),
     'resolved Compose configuration',
   ).stdout,
 );
@@ -515,7 +562,7 @@ const images = {};
 for (const service of ['app-postgres', 'minio']) {
   images[service] = JSON.parse(
     required(
-      await run(target.tools.docker, ['image', 'inspect', desired.services[service].image]),
+      await ask(target.tools.docker, ['image', 'inspect', desired.services[service].image]),
       `installed pinned ${service} image (explicit dependency setup required; no automatic pull)`,
     ).stdout,
   )[0];
@@ -533,7 +580,7 @@ async function validateRetainedResources(requirePresent = false) {
     ['network', [`${project}_default`]],
   ]) {
     const actual = required(
-      await run(
+      await ask(
         target.tools.docker,
         kind === 'container'
           ? ['ps', '-a', '--format', '{{.Names}}']
@@ -544,11 +591,17 @@ async function validateRetainedResources(requirePresent = false) {
     if (requirePresent && names.some((name) => !actual.split(/\r?\n/).includes(name)))
       fail(`expected owned ${kind} missing after startup`);
     const existing = names.filter((n) => actual.split(/\r?\n/).includes(n));
-    if (target.requireFreshStorage && !requirePresent && kind === 'volume' && existing.length)
+    if (
+      target.requireFreshStorage &&
+      !requirePresent &&
+      kind === 'volume' &&
+      existing.length &&
+      !continuesFirstSetup(withAdmin, existsSync(join(target.runtimeDir, 'staff-instance.json')))
+    )
       fail('fresh target already has storage; use --app-only for an existing staff journey');
     for (const name of existing) {
       const item = JSON.parse(
-        required(await run(target.tools.docker, [kind, 'inspect', name]), `${kind} inspect`).stdout,
+        required(await ask(target.tools.docker, [kind, 'inspect', name]), `${kind} inspect`).stdout,
       )[0];
       if (!labelsMatch(kind === 'container' ? item.Config.Labels : item.Labels))
         fail(`foreign ${kind}: ${name}`);
@@ -573,18 +626,26 @@ async function validateRetainedResources(requirePresent = false) {
 // App-only starts nothing, so every retained resource must already be there.
 await validateRetainedResources(appOnly);
 
-const networks = required(
-  await run(target.tools.docker, ['network', 'ls', '-q']),
-  'network inventory',
-)
-  .stdout.trim()
-  .split(/\s+/)
-  .filter(Boolean);
-if (networks.length) {
-  const items = JSON.parse(
-    required(await run(target.tools.docker, ['network', 'inspect', ...networks]), 'IPAM inspection')
-      .stdout,
-  );
+const listNetworks = async () =>
+  required(await ask(target.tools.docker, ['network', 'ls', '-q']), 'network inventory')
+    .stdout.trim()
+    .split(/\s+/)
+    .filter(Boolean);
+let networks = await listNetworks();
+let inspectedNetworks = networks.length
+  ? await run(target.tools.docker, ['network', 'inspect', ...networks])
+  : undefined;
+if (inspectedNetworks && inspectedNetworks.status !== 0) {
+  // Another stack on this machine can create or remove a network between the listing and the
+  // inspection, and Docker then fails the whole command. List afresh and ask once more.
+  console.log('A network changed during the subnet check; listing the networks again...');
+  networks = await listNetworks();
+  inspectedNetworks = networks.length
+    ? await run(target.tools.docker, ['network', 'inspect', ...networks])
+    : undefined;
+}
+if (inspectedNetworks) {
+  const items = JSON.parse(required(inspectedNetworks, 'IPAM inspection').stdout);
   const ipv4 = (ip) => ip.split('.').reduce((n, octet) => n * 256 + Number(octet), 0);
   const range = (cidr) => {
     const [ip, bits] = cidr.split('/');
@@ -777,7 +838,7 @@ if (!appOnly) {
       '--no-build',
       '--wait',
       '--wait-timeout',
-      '90',
+      '300',
       '--no-recreate',
       'app-postgres',
       'minio',

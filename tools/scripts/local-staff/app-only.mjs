@@ -389,6 +389,16 @@ export function checkActivationProofs(proofs) {
   return proofs;
 }
 
+/** A first setup that was cut off (a killed `compose up`, a closed terminal) leaves its volumes
+ * and no saved instance settings. The next first setup may go on with those volumes only when
+ * it is an `--activation-admin` setup, because that one then proves the database empty with
+ * `requireEmptyDatabase` before it migrates or seeds. Every other launch keeps the refusal.
+ * Only PostgreSQL is checked; the object store is not, because objects are first written by
+ * the running app, which a setup that never completed never started. */
+export function continuesFirstSetup(withAdmin, hasSavedSettings) {
+  return withAdmin === true && hasSavedSettings === false;
+}
+
 /** A fresh `--activation-admin` setup runs only on an empty database. Reseeding a used one puts
  * the capability grants back without writing capability events, so the event log would no
  * longer replay to the grants. Empty means: no migration journal, or a journal with no rows.

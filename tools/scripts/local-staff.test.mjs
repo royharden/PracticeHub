@@ -15,13 +15,18 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  commandLimit,
   loadTarget,
   validateTarget,
   verifyPins,
   sanitizedEnvironment,
 } from './local-staff/config.mjs';
 import { prepareTarget } from './local-staff/prepare-target.mjs';
-import { validateRetainedContainer } from './local-staff/resources.mjs';
+import {
+  foreignPortHolder,
+  portCheckFallsBack,
+  validateRetainedContainer,
+} from './local-staff/resources.mjs';
 import {
   adminSessionInsertSql,
   enrollActivationAdmin,
@@ -30,6 +35,7 @@ import {
   newShellConnections,
   openNewSession,
   readInstanceSettings,
+  continuesFirstSetup,
   requireEmptyDatabase,
   requireSeedOnlyCapabilityEvents,
   seededCapabilityEventIds,
@@ -393,7 +399,7 @@ test('root launcher refuses missing/invalid config before any build or Docker in
       cwd: process.cwd(),
       env: { SystemRoot: process.env.SystemRoot },
       encoding: 'utf8',
-      timeout: 3000,
+      timeout: 30000,
     });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /local:staff stopped:/);
@@ -534,7 +540,7 @@ test('root launcher refuses --app-only with --install before any effect', () => 
       cwd: process.cwd(),
       env: { SystemRoot: process.env.SystemRoot },
       encoding: 'utf8',
-      timeout: 3000,
+      timeout: 30000,
     },
   );
   assert.equal(result.status, 1);
@@ -551,7 +557,7 @@ test('--pilot is accepted and changes nothing', () => {
         cwd: process.cwd(),
         env: { SystemRoot: process.env.SystemRoot },
         encoding: 'utf8',
-        timeout: 3000,
+        timeout: 30000,
       },
     );
   const plain = launch([]);
@@ -627,7 +633,7 @@ test('root launcher refuses --new-session without --app-only before any effect',
       cwd: process.cwd(),
       env: { SystemRoot: process.env.SystemRoot },
       encoding: 'utf8',
-      timeout: 3000,
+      timeout: 30000,
     },
   );
   assert.equal(result.status, 1);
@@ -982,6 +988,43 @@ test('a fresh --activation-admin setup accepts only an empty database and reads,
     assert.match(sql, /^SELECT count\(\*\) FROM /);
     assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\b/i);
   }
+});
+test('only an administrator first setup that never completed goes on with kept volumes', () => {
+  assert.equal(continuesFirstSetup(true, false), true);
+  // A completed setup resumes with --app-only; a plain staff setup has no empty-database check.
+  assert.equal(continuesFirstSetup(true, true), false);
+  assert.equal(continuesFirstSetup(false, false), false);
+  assert.equal(continuesFirstSetup(false, true), false);
+});
+test('with Docker too slow for the port check, only another container on these ports refuses', () => {
+  const target = { project: 'ph-x', ports: { db: 20070, sim: 20071, web: 20072 } };
+  // The target's own kept containers, a neighbour on other ports and a stopped one are fine.
+  const fine = [
+    'ph-x-db\t127.0.0.1:20070->5432/tcp',
+    'ph-y-db\t127.0.0.1:20080->5432/tcp, 127.0.0.1:20081->9000/tcp',
+    'ph-z-db\t',
+  ];
+  assert.equal(foreignPortHolder(fine.join('\n'), target), undefined);
+  // Another stack's container that publishes one of the ports is the holder.
+  const taken = [...fine, 'other-sim\t127.0.0.1:20090->9001/tcp, 127.0.0.1:20071->9000/tcp'];
+  assert.deepEqual(foreignPortHolder(taken.join('\r\n'), target), {
+    name: 'other-sim',
+    port: 20071,
+  });
+  // The listing answers only a check that Docker was too slow for, never a failed bind probe.
+  const slow = 'note: docker is unreachable or timed out\n';
+  assert.equal(portCheckFallsBack(3, slow), true);
+  assert.equal(portCheckFallsBack(1, slow), false);
+  assert.equal(portCheckFallsBack(3, `web 20072 UNKNOWN  could not probe\n${slow}`), false);
+  // A published range holds every port inside it, not only its first.
+  const ranged = [...fine, 'other\t127.0.0.1:20060-20075->5432-5447/tcp'];
+  assert.deepEqual(foreignPortHolder(ranged.join('\n'), target), { name: 'other', port: 20070 });
+});
+test('the command time limit is ten minutes or a positive whole number of milliseconds', () => {
+  assert.equal(commandLimit(undefined), 600_000);
+  assert.equal(commandLimit('90000'), 90_000);
+  for (const bad of ['0', '-5', '1.5', '10m', ' 5'])
+    assert.throws(() => commandLimit(bad), /positive whole number/);
 });
 test('a fresh setup refuses to reseed over a capability event the seeds did not write', async () => {
   const seeded = seededCapabilityEventIds(

@@ -16,6 +16,36 @@ function hostPath(path) {
   return resolve(windows).replaceAll('\\', '/').toLowerCase();
 }
 
+/** Whether the launcher may answer an agent-ports `check` itself with one container listing:
+ * only when the check stopped at UNKNOWN (exit 3) because Docker was too slow. A port whose own
+ * bind probe failed is unknown for another reason, and Docker cannot answer that. */
+export function portCheckFallsBack(status, stdout) {
+  return (
+    status === 3 &&
+    /docker is unreachable/.test(stdout) &&
+    !/\bUNKNOWN\s+could not probe/.test(stdout)
+  );
+}
+
+/** The first container, other than this target's own two, that publishes one of the target's
+ * host ports. `listing` is the output of `docker ps -a --format '{{.Names}}\t{{.Ports}}'`,
+ * which shows the published ports of running containers (`127.0.0.1:20070->5432/tcp`). Used
+ * when the agent-ports check could not reach Docker within its own short limit and so could
+ * not say who holds the ports. Returns `{ name, port }` or undefined. */
+export function foreignPortHolder(listing, target) {
+  const own = [`${target.project}-db`, `${target.project}-sim`];
+  const claimed = new Set(Object.values(target.ports).map(Number));
+  for (const line of listing.split(/\r?\n/)) {
+    const [name, ports = ''] = line.split('\t');
+    if (!name || own.includes(name)) continue;
+    // Docker prints a published range as `127.0.0.1:20060-20075->5432-5447/tcp`.
+    for (const [, first, last = first] of ports.matchAll(/:(\d+)(?:-(\d+))?->/g))
+      for (const port of claimed)
+        if (Number(first) <= port && port <= Number(last)) return { name, port };
+  }
+  return undefined;
+}
+
 export function validateRetainedContainer(item, expected, image, target) {
   const same = (actual, wanted, field) =>
     assert.deepEqual(actual, wanted, `retained container ${field} drift`);

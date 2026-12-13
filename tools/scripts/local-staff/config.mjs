@@ -117,6 +117,19 @@ export function resolveClaimedTarget(
   const project = readJson(join(ledger, 'projects', 'ph.json'));
   return validateTarget(config, claim, project, root);
 }
+
+/** The time one launcher command may take, in milliseconds: ten minutes unless
+ * PH_LOCAL_STAFF_CMD_TIMEOUT_MS names another positive whole number. The launch deadline still
+ * ends a command sooner. */
+export function commandLimit(setting) {
+  if (setting === undefined || setting === '') return 10 * 60_000;
+  if (!/^[1-9]\d{0,8}$/.test(setting))
+    throw new Error(
+      'PH_LOCAL_STAFF_CMD_TIMEOUT_MS must be a positive whole number of milliseconds',
+    );
+  return Number(setting);
+}
+
 export function sanitizedEnvironment(target, nodePath) {
   // Explicit allowlist: no inherited dotenv, npm settings, Docker context or service credentials.
   return {
