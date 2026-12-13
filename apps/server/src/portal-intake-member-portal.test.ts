@@ -34,8 +34,9 @@ const sessionRow = {
 };
 
 /** The portal over a modeled database that holds one member session and no intake. */
-function portal(scaffolded = false) {
+function portal(scaffolded = false, booked: readonly Record<string, unknown>[] = []) {
   const statements: string[] = [];
+  const appointmentQueries: unknown[][] = [];
   const handle = createMemberPortalHttp({
     origin,
     now: () => at,
@@ -43,8 +44,14 @@ function portal(scaffolded = false) {
       value === binding ? { tenantId: tenant, sessionId: sessionRow.session_id } : null,
     transaction: (_tenant, operation) =>
       operation({
-        query: async (sql: string) => {
+        query: async (sql: string, params: unknown[] = []) => {
           statements.push(sql.trim().split(/\s+/).slice(0, 3).join(' '));
+          if (sql.includes('FROM sched.appointment')) {
+            // The modeled table holds only booked rows; the SQL must ask for exactly those.
+            if (!sql.includes("state='booked'")) throw Error('unfiltered appointment read');
+            appointmentQueries.push(params);
+            return { rows: [...booked] };
+          }
           if (sql.includes('FROM identity.auth_session')) return { rows: [sessionRow] };
           if (sql.startsWith('UPDATE identity.auth_session')) return { rows: [], rowCount: 1 };
           if (sql.includes('FROM portal_intake.intake_submission')) return { rows: [] };
@@ -79,7 +86,7 @@ function portal(scaffolded = false) {
         },
       }),
     );
-  return { send, statements };
+  return { send, statements, appointmentQueries };
 }
 
 const form = 'requestId=r-1&contactEmail=alex%40synthetic.test&urgency=routine&healthGoal=sleep';
@@ -106,6 +113,27 @@ it('signs the enrolled member in with a same-origin POST only', async () => {
   expect((await send('/member/session', '', { origin: 'http://127.0.0.1:9' })).status).toBe(403);
   const anonymous = await send('/member/intake', undefined, { cookie: '' });
   expect([anonymous.status, anonymous.headers.get('location')]).toEqual([303, '/member']);
+});
+
+// what_bug_this_catches: the list read for a person the form or URL names, or for past visits.
+it("lists the signed-in member's own upcoming appointments, and says so when there are none", async () => {
+  const none = await portal().send('/member/intake');
+  expect(await none.text()).toContain('<p>You have no upcoming appointments.</p>');
+
+  const { send, appointmentQueries } = portal(false, [
+    {
+      appointment_id: 'appt-1',
+      provider_id: 'provider-synthetic-1',
+      starts_at: new Date('2031-03-04T09:00:00Z'),
+    },
+  ]);
+  const response = await send('/member/intake');
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain(
+    '<ul><li>2031-03-04 at 09:00 with provider-synthetic-1</li></ul>',
+  );
+  // Asked for the session's person from the session's clock; nothing comes from the request.
+  expect(appointmentQueries).toEqual([[tenant, 'np-alex-rivera', at]]);
 });
 
 it('saves nothing when the member does not consent', async () => {

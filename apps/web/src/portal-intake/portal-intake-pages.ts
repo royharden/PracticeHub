@@ -8,10 +8,20 @@ export interface MemberIntakeRow {
   readonly frontDesk: string | null;
 }
 
+/** One booked appointment of the signed-in member that has not ended yet. */
+export interface MemberAppointmentRow {
+  readonly appointmentId: string;
+  readonly providerId: string;
+  /** Practice day `YYYY-MM-DD` and start `HH:MM`, in UTC as the schedule keeps them. */
+  readonly date: string;
+  readonly time: string;
+}
+
 export interface MemberHomeView {
   readonly tenantId: string;
   readonly personId: string;
   readonly intakes: readonly MemberIntakeRow[];
+  readonly appointments: readonly MemberAppointmentRow[];
   /** Fresh server-made id, so a repeated POST of the same form is the same intake. */
   readonly requestId: string;
   readonly notice?: string;
@@ -95,6 +105,19 @@ export function renderMemberHomePage(view: MemberHomeView): string {
         '</td></tr>',
     )
     .join('');
+  // A list, not a table: the page keeps one table (the intakes).
+  const appointments = view.appointments
+    .map(
+      (row) =>
+        '<li>' +
+        escapeHtml(row.date) +
+        ' at ' +
+        escapeHtml(row.time) +
+        ' with ' +
+        escapeHtml(row.providerId) +
+        '</li>',
+    )
+    .join('');
   return page(
     'Your intake',
     '<p>Signed in as <strong>' +
@@ -103,7 +126,11 @@ export function renderMemberHomePage(view: MemberHomeView): string {
       escapeHtml(view.tenantId) +
       '</strong>. Synthetic data only.</p>' +
       (view.notice ? '<p role="alert">' + escapeHtml(view.notice) + '</p>' : '') +
-      '<section aria-labelledby="status-title"><h2 id="status-title">Your intakes and their status</h2>' +
+      '<section aria-labelledby="appointments-title"><h2 id="appointments-title">Your upcoming appointments</h2>' +
+      (appointments
+        ? '<ul>' + appointments + '</ul>'
+        : '<p>You have no upcoming appointments.</p>') +
+      '</section><section aria-labelledby="status-title"><h2 id="status-title">Your intakes and their status</h2>' +
       (rows
         ? '<table><thead><tr><th scope="col">Intake</th><th scope="col">Sent</th>' +
           '<th scope="col">Status</th></tr></thead><tbody>' +
