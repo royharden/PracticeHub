@@ -170,6 +170,15 @@ describe('appointment messages', () => {
     ]);
   });
 
+  it('keeps the booking when the sender fails', async () => {
+    const failing: ScheduleNotifier = { notify: () => Promise.reject(new Error('rail down')) };
+    const outcome = await service(database(seeded).exec, true, failing).book(actor, booking);
+    expect(outcome).toMatchObject({
+      outcome: 'booked',
+      notice: { sent: false, reason: 'unavailable' },
+    });
+  });
+
   it('sends nothing for a refused booking', async () => {
     const db = database((sql) =>
       sql.includes('FROM sched.resource_reservation')

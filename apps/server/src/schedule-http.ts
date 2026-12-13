@@ -2,6 +2,8 @@ import {
   createTenantTransactionRunner,
   type TenantPool,
 } from '../../../packages/platform/src/tenant-transaction.js';
+import { messagesServiceFor } from './messages-http.js';
+import { createMessageNotifier } from './schedule-notifier.js';
 import {
   createScheduleService,
   ScheduleRequestError,
@@ -136,12 +138,15 @@ export function createScheduleHandler(context: {
     readonly session: { readonly tenantId: string; readonly personId: string };
   },
 ) => Promise<Response> {
+  const { transaction } = createTenantTransactionRunner(context.pool);
   const handle = createScheduleHttp(
     createScheduleService({
-      transaction: createTenantTransactionRunner(context.pool).transaction,
+      transaction,
       // The capability registry has no scheduling entry yet, so nothing can switch it off.
       capability: { evaluate: () => Promise.resolve({ allowed: true }) },
       now: context.now,
+      // Booking and cancelling tell the patient through the messages feature's own send.
+      notifier: createMessageNotifier({ transaction, messages: messagesServiceFor(context) }),
     }),
   );
   return (request, connection) =>

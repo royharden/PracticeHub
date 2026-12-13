@@ -115,6 +115,26 @@ export function roleRefusal(
   };
 }
 
+const services = new WeakMap<object, MessagesService>();
+
+/**
+ * One messages service per launch, so every sender shares one simulated rail and its receipts.
+ * The schedule's reminders (V1-09) go out through this same service.
+ */
+export function messagesServiceFor(context: Pick<FeatureContext, 'pool' | 'now'>): MessagesService {
+  let service = services.get(context.pool);
+  if (service === undefined) {
+    service = createMessagesService({
+      transaction: createTenantTransactionRunner(context.pool).transaction,
+      audit: appendAuditRecord,
+      rail: createSimulatedSmsRail(),
+      now: context.now,
+    });
+    services.set(context.pool, service);
+  }
+  return service;
+}
+
 /**
  * The `/api/messages` feature handler. The shell has already refused a wrong origin, a caller
  * with no connection and a POST without its CSRF value. Messages are a staff workspace: a
@@ -122,12 +142,7 @@ export function roleRefusal(
  */
 export function createMessagesHandler(context: FeatureContext): FeatureHandler {
   const { transaction } = createTenantTransactionRunner(context.pool);
-  const service = createMessagesService({
-    transaction,
-    audit: appendAuditRecord,
-    rail: createSimulatedSmsRail(),
-    now: context.now,
-  });
+  const service = messagesServiceFor(context);
   return async (request, connection) => {
     try {
       // Threads name patients, so only the front-desk door reaches them. The refusal is audited.
