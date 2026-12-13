@@ -64,6 +64,7 @@ export const localSeedPaths = [
   'infra/postgres/seed/030-comms-v2-seed.sql',
   'infra/postgres/seed/022-paid-service-loop-seed.sql',
   'infra/postgres/seed/036-checkout-price-list-seed.sql',
+  'infra/postgres/seed/038-practice-day-seed.sql',
   'infra/postgres/seed/024-ai-gateway-seed.sql',
   'infra/postgres/seed/025-portal-intake-seed.sql',
   'infra/postgres/seed/027-analytics-seed.sql',

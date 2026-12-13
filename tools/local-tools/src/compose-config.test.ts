@@ -272,6 +272,7 @@ function fixture() {
     '030-comms-v2',
     '022-paid-service-loop',
     '036-checkout-price-list',
+    '038-practice-day',
     '024-ai-gateway',
     '025-portal-intake',
     '027-analytics',
@@ -765,8 +766,8 @@ it('admits expanded JSON with no indirect inputs', async () => {
   const f = fixture();
   expect(() => verifyResolvedLaneConfiguration(f.lane, f.configText)).not.toThrow();
   await createLocalCli(f.transport, undefined, undefined, f.options).main(['seed']);
-  // One migration, init 002 and the 31 seeds in localSeedPaths.
-  expect(f.execute).toHaveBeenCalledTimes(33);
+  // One migration, init 002 and the 32 seeds in localSeedPaths.
+  expect(f.execute).toHaveBeenCalledTimes(34);
 });
 it.each([
   String.raw`SELECT 1; \connect foreign`,
