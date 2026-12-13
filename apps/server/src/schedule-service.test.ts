@@ -127,6 +127,31 @@ describe('schedule writes', () => {
     expect(outcome).toMatchObject({ outcome: 'refused', code: 'version-conflict' });
     expect(db.statements.some((sql) => sql.startsWith('UPDATE'))).toBe(false);
   });
+
+  it('refuses to cancel an appointment whose visit is already open', async () => {
+    const appointmentId = 'appt-000000000000000000000001';
+    const db = database((sql) => {
+      if (sql.includes('FOR UPDATE'))
+        return [
+          {
+            appointment_id: appointmentId,
+            version: 1,
+            provider_id: 'provider-synthetic-1',
+            patient_id: 'np-alex-rivera',
+            resource_ids: ['room-synthetic-1'],
+            state: 'booked',
+            starts_at: '2026-12-07T09:00:00Z',
+          },
+        ];
+      if (sql.includes('FROM encounters.visit v'))
+        return [{ appointment_id: appointmentId, note_state: null }];
+      return seeded(sql);
+    });
+    const outcome = await service(db.exec).cancel(actor, { appointmentId, expectedVersion: 1 });
+    expect(outcome).toMatchObject({ outcome: 'refused', code: 'appointment-unavailable' });
+    expect(outcome).toMatchObject({ message: expect.stringContaining('already checked in') });
+    expect(db.statements.some((sql) => sql.startsWith('UPDATE'))).toBe(false);
+  });
 });
 
 describe('schedule day', () => {

@@ -423,6 +423,12 @@ export function createScheduleService(deps: ScheduleDependencies): ScheduleServi
         'version-conflict',
         'This appointment changed since the day was loaded. Refresh and try again.',
       );
+    // A move would leave the visit on the old appointment and let a second one be opened.
+    if ((await visitStagesByAppointment(exec, tenantId, [row.appointmentId])).size > 0)
+      return refused(
+        'appointment-unavailable',
+        'This patient is already checked in, so the appointment can no longer be changed.',
+      );
     return row;
   }
 

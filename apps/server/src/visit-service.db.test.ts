@@ -1,8 +1,11 @@
+import { randomUUID } from 'node:crypto';
+
 import pg from 'pg';
 import { afterAll, expect, it } from 'vitest';
 
 import type { AuthSession } from '../../../modules/identity/src/authn.js';
 import { createTenantTransactionRunner } from '../../../packages/platform/src/tenant-transaction.js';
+import { createScheduleService } from './schedule-service.js';
 import { wholeSecondNow } from './staff-main.js';
 import { createVisitService } from './visit-service.js';
 
@@ -34,6 +37,36 @@ const otherPractice = staff('riverbend-synthetic', 'rb-taylor-quinn', 'rb-taylor
 const soap = (plan: string) => ({ subjective: 's', objective: 'o', assessment: 'a', plan });
 
 afterAll(() => pool.end());
+
+it('two openers of one booked appointment get one visit, and the schedule shows it checked in', async () => {
+  const schedule = createScheduleService({
+    transaction: runner.transaction,
+    capability: { evaluate: () => Promise.resolve({ allowed: true }) },
+    now: wholeSecondNow,
+  });
+  const desk = { tenantId: 'northwind-synthetic', actorRef: 'np-morgan-lee' };
+  // Appointments stay in the database, so each run books on its own far-future day.
+  const date = new Date(Date.UTC(2050, 0, 1) + Math.floor(Math.random() * 3000) * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const booked = await schedule.book(desk, {
+    requestId: randomUUID(),
+    providerId: 'provider-synthetic-1',
+    patientId: 'np-alex-rivera',
+    date,
+    time: '09:00',
+  });
+  if (booked.outcome !== 'booked') throw new Error(`not booked: ${JSON.stringify(booked)}`);
+  const { appointmentId } = booked.appointment;
+
+  const [first, second] = await Promise.all([
+    service.openFromAppointment(clinician, { appointmentId }),
+    service.openFromAppointment(clinician, { appointmentId }),
+  ]);
+  expect(second.visitId).toBe(first.visitId);
+  const day = await schedule.day(desk, 'provider-synthetic-1', date);
+  expect(day.appointments.map((entry) => entry.status)).toEqual(['checked-in']);
+});
 
 it('writes, signs and amends a visit note; front desk and the other practice get nothing', async () => {
   expect((await service.overview(clinician)).access).toEqual({
