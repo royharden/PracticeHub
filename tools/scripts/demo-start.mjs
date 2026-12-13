@@ -78,10 +78,12 @@ try {
       `the migrations or seeds in this checkout differ from the ones the kept database of ph/${instance} was built from. ` +
         'Check out the earlier commit to resume it, or give "instance" a new name in the host settings file for a fresh database (the old one is kept).',
     );
+  // The owner is read again each start: a claim handed to another owner (`ports.py owner`) is
+  // started by naming the new owner in the host settings file. The claim must still agree.
   writeFileSync(
     targetPath,
     JSON.stringify(
-      { ...saved, subnet: host.subnet, tools: host.tools, sourcePins: pins },
+      { ...saved, owner: host.owner, subnet: host.subnet, tools: host.tools, sourcePins: pins },
       null,
       2,
     ) + '\n',
