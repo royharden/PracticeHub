@@ -23,8 +23,8 @@ in this tree today and what is still on a review branch.
 | Administrator matrix       | The administrator switches a capability on, with an audit row for each change and each refusal                  | Yes                                         |
 | Member portal              | A member sees their intake status; another patient's record is refused                                          | View only; filling in the intake is not yet |
 | Administrator switch-off   | Switch a capability off and the matching feature refuses; an audit page lists who did what, when, and outcome   | Yes                                         |
-| Visit note                 | The clinician writes, signs and amends a visit note; a signed note cannot be edited                             | Not yet                                     |
-| Checkout                   | Front desk takes a simulated card payment, shows a receipt and the balance, and refunds                         | Not yet                                     |
+| Visit note                 | The clinician writes, signs and amends a visit note; a signed note cannot be edited                             | Yes                                         |
+| Checkout                   | Front desk takes a simulated card payment, shows a receipt and the balance, and refunds                         | Yes                                         |
 | Messages                   | Front desk sends a message through simulated SMS; withdrawn consent or quiet hours sends nothing                | Not yet                                     |
 | One joined day             | Booking sends a reminder and shows in the portal; the visit opens from the booking; a signed note is checked out | Not yet                                     |
 | Two practices, no leaks    | The second practice sees an empty page everywhere                                                               | For intake, filing and schedule             |
